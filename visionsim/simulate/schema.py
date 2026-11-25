@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterable, Iterator
 from functools import cached_property
@@ -14,9 +15,12 @@ from peewee import (
     SqliteDatabase,
     TextField,
 )
+from playhouse.migrate import SqliteMigrator, migrate
 from playhouse.shortcuts import ThreadSafeDatabaseMetadata
 from playhouse.sqlite_ext import JSONField
 from typing_extensions import Self
+
+logger = logging.getLogger(__name__)
 
 # https://docs.peewee-orm.com/en/latest/peewee/database.html#recommended-settings
 _DEFAULT_PRAGMAS = {
@@ -67,6 +71,13 @@ class _Camera(_BaseModel):
     fps = FloatField(null=True)
     keyframe_scale = FloatField(null=True)
 
+    camera_model = TextField(null=True)
+    k1 = FloatField(null=True)
+    k2 = FloatField(null=True)
+    k3 = FloatField(null=True)
+    k4 = FloatField(null=True)
+    provenance = JSONField(null=True)
+
 
 class _Data(_BaseModel):
     """A database model that mirrors :class:`models.Data <visionsim.dataset.models.Data>`."""
@@ -106,20 +117,29 @@ class _Metadata:
         return instance
 
     def _migrate(self) -> None:
-        """Apply any necessary database migrations."""
-        # TODO: Implement database migrations if needed. Below is an example of how to do it for a new "date" field in _Camera model.
+        """Add any ``_Camera`` columns missing from an older database file."""
+        db = SqliteDatabase(str(self.path), pragmas=_DEFAULT_PRAGMAS)
+        with db.connection_context():
+            table = _Camera._meta.table_name
+            if not db.table_exists(table):
+                return
 
-        # from playhouse.migrate import SqliteMigrator, migrate
+            columns = {column.name for column in db.get_columns(table)}
+            missing = [
+                field
+                for field in _Camera._meta.sorted_fields
+                if field.name not in columns and field is not _Camera._meta.primary_key
+            ]
+            if not missing:
+                return
 
-        # db = SqliteDatabase(self.path, pragmas=_DEFAULT_PRAGMAS)
-        # with db.connection_context():
-        #     columns = db.get_columns(_Camera._meta.table_name)
-        #     column_names = [c.name for c in columns]
-
-        #     if "date" not in column_names:
-        #         migrator = SqliteMigrator(db)
-        #         with db.atomic():
-        #             migrate(migrator.add_column(_Camera._meta.table_name, "date", _Camera.date))
+            logger.warning(
+                f"{self.path}: adding missing camera columns ({', '.join(field.name for field in missing)})."
+            )
+            migrator = SqliteMigrator(db)
+            with db.atomic():
+                for field in missing:
+                    migrate(migrator.add_column(table, field.name, field))
 
     @classmethod
     def from_dense_transforms(cls, path: str | os.PathLike, transforms: Iterator[dict[str, Any]]) -> Self:
