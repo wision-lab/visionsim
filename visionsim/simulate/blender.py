@@ -81,6 +81,7 @@ import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
 from peewee import SqliteDatabase
 
+from visionsim.simulate.camera import perspective_intrinsics
 from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
 
 # Enable server-side logging
@@ -2594,17 +2595,21 @@ class BlenderService(rpyc.Service):
             ]
         }
 
-        # Note: This might be a blender bug, but when height==width,
-        #   angle_x != angle_y, so here we just use angle.
         scale = self.scene.render.resolution_percentage / 100.0
         info["w"] = int(self.scene.render.resolution_x * scale)
         info["h"] = int(self.scene.render.resolution_y * scale)
-        info["fl_x"] = float(1 / 2 * self.scene.render.resolution_x / np.tan(1 / 2 * self.camera.data.angle))
-        info["fl_y"] = float(1 / 2 * self.scene.render.resolution_y / np.tan(1 / 2 * self.camera.data.angle))
-        info["shift_x"] *= self.scene.render.resolution_x * scale
-        info["shift_y"] *= self.scene.render.resolution_y * scale
-        info["cx"] = 1 / 2 * self.scene.render.resolution_x * scale + info["shift_x"]
-        info["cy"] = 1 / 2 * self.scene.render.resolution_y * scale + info["shift_y"]
+        info.update(
+            perspective_intrinsics(
+                lens=self.camera.data.lens,
+                sensor_width=self.camera.data.sensor_width,
+                sensor_height=self.camera.data.sensor_height,
+                sensor_fit=self.camera.data.sensor_fit,
+                width=info["w"],
+                height=info["h"],
+                shift_x=self.camera.data.shift_x,
+                shift_y=self.camera.data.shift_y,
+            )
+        )
         info["fps"] = self.exposed_get_original_fps()
         info["keyframe_scale"] = self._keyframe_scale
         return info
