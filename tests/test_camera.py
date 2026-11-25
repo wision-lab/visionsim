@@ -1,6 +1,7 @@
+import numpy as np
 import pytest
 
-from visionsim.simulate.camera import perspective_intrinsics
+from visionsim.simulate.camera import perspective_depth_to_range, perspective_intrinsics
 
 
 @pytest.mark.parametrize(
@@ -99,3 +100,60 @@ def test_perspective_intrinsics_rejects_invalid_input(kwargs, message):
 
     with pytest.raises(ValueError, match=message):
         perspective_intrinsics(**args)
+
+
+def test_perspective_depth_to_range():
+    depth = np.full((4, 6), 2.0)
+    result = perspective_depth_to_range(depth, fl_x=2.0, fl_y=2.0, cx=3.0, cy=2.0)
+
+    assert result.shape == depth.shape
+    assert result[2, 3] == pytest.approx(2.0)
+    assert result[0, 0] == pytest.approx(2.0 * np.sqrt(1 + (3 / 2) ** 2 + (2 / 2) ** 2))
+
+
+def test_perspective_depth_to_range_uses_shifted_principal_point():
+    intrinsics = perspective_intrinsics(
+        lens=50,
+        sensor_width=36,
+        sensor_height=24,
+        sensor_fit="AUTO",
+        width=10,
+        height=10,
+        shift_x=0.2,
+        shift_y=0.1,
+    )
+    assert intrinsics["cx"] == pytest.approx(3)
+    assert intrinsics["cy"] == pytest.approx(6)
+
+    depth = np.full((10, 10), 2.0)
+    result = perspective_depth_to_range(
+        depth,
+        fl_x=intrinsics["fl_x"],
+        fl_y=intrinsics["fl_y"],
+        cx=intrinsics["cx"],
+        cy=intrinsics["cy"],
+    )
+
+    assert result[6, 3] == pytest.approx(2.0)
+
+
+def test_perspective_depth_to_range_preserves_nonfinite():
+    depth = np.array([[np.inf, np.nan], [1.0, 2.0]])
+    result = perspective_depth_to_range(depth, fl_x=2.0, fl_y=2.0, cx=0.5, cy=0.5)
+
+    assert np.isinf(result[0, 0])
+    assert np.isnan(result[0, 1])
+    assert np.isfinite(result[1]).all()
+
+
+@pytest.mark.parametrize(
+    ("depth", "fl_x", "fl_y", "message"),
+    [
+        (np.zeros((2, 2, 1)), 1.0, 1.0, "2D depth map"),
+        (np.zeros((2, 2)), 0.0, 1.0, "Focal lengths"),
+        (np.zeros((2, 2)), 1.0, -1.0, "Focal lengths"),
+    ],
+)
+def test_perspective_depth_to_range_rejects_invalid_input(depth, fl_x, fl_y, message):
+    with pytest.raises(ValueError, match=message):
+        perspective_depth_to_range(depth, fl_x=fl_x, fl_y=fl_y, cx=0.0, cy=0.0)

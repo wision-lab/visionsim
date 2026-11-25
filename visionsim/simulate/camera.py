@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+import numpy.typing as npt
+
 
 def perspective_intrinsics(
     *,
@@ -78,3 +81,44 @@ def perspective_intrinsics(
         "shift_x": float(shift_x_px),
         "shift_y": float(shift_y_px),
     }
+
+
+def perspective_depth_to_range(
+    depth: npt.NDArray[np.floating],
+    *,
+    fl_x: float,
+    fl_y: float,
+    cx: float,
+    cy: float,
+) -> npt.NDArray[np.floating]:
+    """Convert perspective camera-space Z depth to Euclidean range.
+
+    Blender's perspective depth pass is Z along the view axis. iToF and similar
+    sensors measure range, so each pixel must be corrected by its ray direction.
+
+    ``cx``/``cy`` must be the final principal point, including any lens shift.
+    Use :func:`perspective_intrinsics`; it folds ``shift_x``/``shift_y`` into
+    ``cx``/``cy``, so no separate shift arguments are needed here.
+
+    Args:
+        depth: Z depth map of shape ``(height, width)``.
+        fl_x: Focal length in pixels along X.
+        fl_y: Focal length in pixels along Y.
+        cx: Principal point X in pixels, including lens shift.
+        cy: Principal point Y in pixels, including lens shift.
+
+    Returns:
+        npt.NDArray[np.floating]: Euclidean range with the same shape as ``depth``.
+
+    Raises:
+        ValueError: If ``depth`` is not 2D or a focal length is not positive.
+    """
+    if depth.ndim != 2:
+        raise ValueError(f"Expected a 2D depth map, got shape {depth.shape}.")
+    if fl_x <= 0 or fl_y <= 0:
+        raise ValueError(f"Focal lengths must be positive, got ({fl_x}, {fl_y}).")
+
+    rows, cols = np.indices(depth.shape)
+    x = (cols - cx) / fl_x
+    y = (rows - cy) / fl_y
+    return depth * np.sqrt(1.0 + x * x + y * y)
