@@ -2610,6 +2610,7 @@ class BlenderService(rpyc.Service):
                 shift_y=self.camera.data.shift_y,
             )
         )
+        info["camera_model"] = "OPENCV"
         info["fps"] = self.exposed_get_original_fps()
         info["keyframe_scale"] = self._keyframe_scale
         return info

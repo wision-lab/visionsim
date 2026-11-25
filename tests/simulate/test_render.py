@@ -144,6 +144,18 @@ def test_load_exrs(cube_dataset, subdir, shape, auto_collapse):
         assert Dataset.load_data(file, auto_collapse=auto_collapse).shape == shape
 
 
+def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+    scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        info = client.camera_info()
+
+    assert info["type"] == "PERSP"
+    assert info["camera_model"] == "OPENCV"
+
+
 def test_transforms_schema(cube_dataset):
     for path in cube_dataset.glob("**/*.db"):
         Metadata.load(path)

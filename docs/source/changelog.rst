@@ -14,6 +14,11 @@ Added
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
 
+Fixed
+^^^^^
+
+- Perspective camera metadata now declares ``camera_model="OPENCV"``.
+
 [0.2.0]
 -------
 
