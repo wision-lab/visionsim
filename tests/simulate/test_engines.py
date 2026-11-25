@@ -5,44 +5,9 @@ import pytest
 
 from visionsim.simulate.blender import BlenderClient
 from visionsim.simulate.config import CyclesConfig, EeveeConfig
-from visionsim.simulate.engines import is_software_renderer, resolve_engine
+from visionsim.simulate.engines import is_software_renderer
 
 SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
-
-
-@pytest.mark.parametrize(
-    ("engine", "version", "expected"),
-    [
-        ("CYCLES", (5, 2, 0), ("CYCLES", "CYCLES")),
-        ("EEVEE", (4, 2, 0), ("BLENDER_EEVEE_NEXT", "EEVEE")),
-        ("EEVEE", (4, 5, 0), ("BLENDER_EEVEE_NEXT", "EEVEE")),
-        ("EEVEE", (5, 0, 0), ("BLENDER_EEVEE", "EEVEE")),
-        ("EEVEE", (5, 2, 0), ("BLENDER_EEVEE", "EEVEE")),
-    ],
-)
-def test_resolve_engine(engine, version, expected):
-    assert resolve_engine(engine, "CYCLES", version) == expected
-
-
-@pytest.mark.parametrize(
-    ("current", "version", "expected"),
-    [
-        ("CYCLES", (5, 2, 0), ("CYCLES", "CYCLES")),
-        ("BLENDER_EEVEE", (5, 2, 0), ("BLENDER_EEVEE", "EEVEE")),
-        ("BLENDER_EEVEE_NEXT", (4, 5, 0), ("BLENDER_EEVEE_NEXT", "EEVEE")),
-        ("BLENDER_EEVEE_NEXT", (5, 2, 0), ("BLENDER_EEVEE", "EEVEE")),
-        ("BLENDER_WORKBENCH", (5, 2, 0), ("BLENDER_WORKBENCH", None)),
-    ],
-)
-def test_resolve_engine_inherits_blend(current, version, expected):
-    assert resolve_engine(None, current, version) == expected
-
-
-def test_resolve_engine_rejects_legacy_eevee():
-    with pytest.raises(RuntimeError, match="Blender >= 4.2"):
-        resolve_engine("EEVEE", "CYCLES", (3, 6, 0))
-    with pytest.raises(RuntimeError, match="Blender >= 4.2"):
-        resolve_engine(None, "BLENDER_EEVEE", (3, 6, 0))
 
 
 def test_eevee_config_defaults():

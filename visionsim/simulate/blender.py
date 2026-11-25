@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from visionsim.simulate.config import ThermalConfig
-from visionsim.simulate.engines import is_software_renderer, resolve_engine
+from visionsim.simulate.engines import is_software_renderer
 from visionsim.types import FILE, RENDER_ENGINES
 
 # Import only when type checking as to not introduce
@@ -56,7 +56,7 @@ except ImportError:
 # out as we use `bpy is None` as a quick check to see if within blender and
 # these might fail independently.
 try:
-    from visionsim.simulate.compat import file_output_node
+    from visionsim.simulate.compat import file_output_node, pass_socket, resolve_engine
     from visionsim.simulate.nodes import (  # type: ignore
         colorize_indices_node_group,
         flow_preview_node_group,
@@ -1318,18 +1318,18 @@ class BlenderService(rpyc.Service):
         """Shared logic for including segmentation or material ID maps."""
         # TODO: Enable assignment of custom IDs for certain objects via a dictionary.
 
-        if self.scene.render.engine.upper() != "CYCLES":
-            self.log.warning(f"Cannot produce {id_type} map when not using CYCLES.")
-            return
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family != "CYCLES":
+            raise RuntimeError(f"EEVEE does not support object/material index passes; use Cycles for {id_type}.")
 
         if id_type == "segmentations":
             self.view_layer.use_pass_object_index = True
-            pass_idx_name = "Object Index" if bpy.app.version >= (5, 0, 0) else "IndexOB"
+            pass_idx_name = pass_socket("Object Index")
             data = bpy.data.objects
             label = "Segmentation"
         elif id_type == "materials":
             self.view_layer.use_pass_material_index = True
-            pass_idx_name = "Material Index" if bpy.app.version >= (5, 0, 0) else "IndexMA"
+            pass_idx_name = pass_socket("Material Index")
             data = bpy.data.materials
             label = "Material"
         else:
@@ -1487,26 +1487,26 @@ class BlenderService(rpyc.Service):
                 before saving. The colour pass is left undenoised as it is noise-free by nature.
                 Has no effect when not using Cycles. Defaults to True.
         """
-        engine = self.scene.render.engine.upper()
-        if engine == "CYCLES":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family == "CYCLES":
             # (pass_name, subpath, apply_denoise)
             passes = [
-                ("Diffuse Direct" if bpy.app.version >= (5, 0, 0) else "DiffDir", "diffuse/direct", denoise),
-                ("Diffuse Indirect" if bpy.app.version >= (5, 0, 0) else "DiffInd", "diffuse/indirect", denoise),
-                ("Diffuse Color" if bpy.app.version >= (5, 0, 0) else "DiffCol", "diffuse/color", False),
+                (pass_socket("Diffuse Direct"), "diffuse/direct", denoise),
+                (pass_socket("Diffuse Indirect"), "diffuse/indirect", denoise),
+                (pass_socket("Diffuse Color"), "diffuse/color", False),
             ]
             self.view_layer.use_pass_diffuse_direct = True
             self.view_layer.use_pass_diffuse_indirect = True
             self.view_layer.use_pass_diffuse_color = True
-        elif engine == "BLENDER_EEVEE" or engine == "BLENDER_EEVEE_NEXT":
+        elif family == "EEVEE":
             passes = [
-                ("DiffDir", "diffuse/light", False),
-                ("DiffCol", "diffuse/color", False),
+                (pass_socket("Diffuse Direct"), "diffuse/light", False),
+                (pass_socket("Diffuse Color"), "diffuse/color", False),
             ]
-            self.view_layer.use_pass_diffuse_light = True
+            self.view_layer.use_pass_diffuse_direct = True
             self.view_layer.use_pass_diffuse_color = True
         else:
-            self.log.warning(f"Diffuse passes are not supported for engine {engine}")
+            self.log.warning(f"Diffuse passes are not supported for engine {self.scene.render.engine}")
             return
 
         for pass_name, subpath, apply_denoise in passes:
@@ -1548,26 +1548,26 @@ class BlenderService(rpyc.Service):
                 before saving. The colour pass is left undenoised as it is noise-free by nature.
                 Has no effect when not using Cycles. Defaults to True.
         """
-        engine = self.scene.render.engine.upper()
-        if engine == "CYCLES":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family == "CYCLES":
             # (pass_name, subpath, apply_denoise)
             passes = [
-                ("Glossy Direct" if bpy.app.version >= (5, 0, 0) else "GlossDir", "specular/direct", denoise),
-                ("Glossy Indirect" if bpy.app.version >= (5, 0, 0) else "GlossInd", "specular/indirect", denoise),
-                ("Glossy Color" if bpy.app.version >= (5, 0, 0) else "GlossCol", "specular/color", False),
+                (pass_socket("Glossy Direct"), "specular/direct", denoise),
+                (pass_socket("Glossy Indirect"), "specular/indirect", denoise),
+                (pass_socket("Glossy Color"), "specular/color", False),
             ]
             self.view_layer.use_pass_glossy_direct = True
             self.view_layer.use_pass_glossy_indirect = True
             self.view_layer.use_pass_glossy_color = True
-        elif engine == "BLENDER_EEVEE" or engine == "BLENDER_EEVEE_NEXT":
+        elif family == "EEVEE":
             passes = [
-                ("GlossDir", "specular/light", False),
-                ("GlossCol", "specular/color", False),
+                (pass_socket("Glossy Direct"), "specular/light", False),
+                (pass_socket("Glossy Color"), "specular/color", False),
             ]
-            self.view_layer.use_pass_specular_light = True
-            self.view_layer.use_pass_specular_color = True
+            self.view_layer.use_pass_glossy_direct = True
+            self.view_layer.use_pass_glossy_color = True
         else:
-            self.log.warning(f"Specular passes are not supported for engine {engine}")
+            self.log.warning(f"Specular passes are not supported for engine {self.scene.render.engine}")
             return
 
         for pass_name, subpath, apply_denoise in passes:
@@ -2390,7 +2390,7 @@ class BlenderService(rpyc.Service):
             str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
                 an unknown engine.
         """
-        resolved, family = resolve_engine(engine, self.scene.render.engine, bpy.app.version)
+        family, resolved = resolve_engine(engine, self.scene.render.engine)
 
         self.scene.render.engine = resolved
         if family == "EEVEE":
@@ -2428,7 +2428,8 @@ class BlenderService(rpyc.Service):
         Raises:
             ValueError: raised when samples is not positive.
         """
-        if resolve_engine(None, self.scene.render.engine, bpy.app.version)[1] != "EEVEE":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family != "EEVEE":
             self.log.debug("Skipping EEVEE settings; scene is not using EEVEE.")
             return
 

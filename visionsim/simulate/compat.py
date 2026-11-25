@@ -5,6 +5,74 @@ from pathlib import Path
 
 import bpy  # type: ignore
 
+from visionsim.types import RENDER_ENGINES
+
+_ENGINE_FAMILIES: dict[str, RENDER_ENGINES] = {
+    "CYCLES": "CYCLES",
+    "BLENDER_EEVEE": "EEVEE",
+    "BLENDER_EEVEE_NEXT": "EEVEE",
+}
+_PASS_SOCKETS = {
+    "Diffuse Direct": "DiffDir",
+    "Diffuse Indirect": "DiffInd",
+    "Diffuse Color": "DiffCol",
+    "Glossy Direct": "GlossDir",
+    "Glossy Indirect": "GlossInd",
+    "Glossy Color": "GlossCol",
+    "Object Index": "IndexOB",
+    "Material Index": "IndexMA",
+}
+_LEGACY_PASS_SOCKETS = {legacy: name for name, legacy in _PASS_SOCKETS.items()}
+
+
+def pass_socket(name: str) -> str:
+    """Resolve a render-pass socket name for the running Blender version.
+
+    Args:
+        name (str): Render-layer socket name, either pre-5.0 or 5.0+.
+
+    Returns:
+        str: Socket name for the running Blender version.
+    """
+    name = _LEGACY_PASS_SOCKETS.get(name, name)
+    return name if bpy.app.version >= (5, 0, 0) else _PASS_SOCKETS.get(name, name)
+
+
+def _eevee_identifier() -> str:
+    if bpy.app.version >= (5, 0, 0):
+        return "BLENDER_EEVEE"
+    if bpy.app.version >= (4, 2, 0):
+        return "BLENDER_EEVEE_NEXT"
+    raise RuntimeError(f"EEVEE Next requires Blender >= 4.2, found {'.'.join(map(str, bpy.app.version))}.")
+
+
+def resolve_engine(engine: RENDER_ENGINES | None, current: str) -> tuple[RENDER_ENGINES | None, str]:
+    """Resolve a requested engine to a Blender engine family and identifier.
+
+    Args:
+        engine (RENDER_ENGINES | None): Requested engine. None inherits ``current``.
+        current (str): Current Blender engine identifier.
+
+    Raises:
+        RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+        ValueError: raised for an unknown requested engine.
+
+    Returns:
+        tuple[RENDER_ENGINES | None, str]: Engine family and Blender identifier. The family
+            is None when an inherited engine is unknown.
+    """
+    if engine is None:
+        family = _ENGINE_FAMILIES.get(current.upper())
+        resolved = _eevee_identifier() if family == "EEVEE" else current
+    elif engine == "CYCLES":
+        resolved, family = "CYCLES", "CYCLES"
+    elif engine == "EEVEE":
+        resolved, family = _eevee_identifier(), "EEVEE"
+    else:
+        raise ValueError(f"Unknown render engine: {engine}.")
+
+    return family, resolved
+
 
 def file_output_node(
     tree: bpy.types.CompositorNodeTree,
