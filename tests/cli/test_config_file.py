@@ -64,6 +64,13 @@ def test_load_nested_render_config(tmp_path):
         dedent(
             """
             jobs: 4
+            engine: EEVEE
+            cycles:
+              device-type: cpu
+              max-samples: 8
+            eevee:
+              samples: 2
+              use-raytracing: true
             include-depths: true
             previews: false
             executable: /opt/blender
@@ -79,6 +86,12 @@ def test_load_nested_render_config(tmp_path):
     config = RenderConfig.from_file(path)
 
     assert config.jobs == 4
+    assert config.engine == "EEVEE"
+    assert config.cycles.device_type == "cpu"
+    assert config.cycles.max_samples == 8
+    assert config.eevee.samples == 2
+    assert config.eevee.use_raytracing is True
+    assert config.eevee.use_shadows is True
     assert config.include_depths is True
     assert config.previews is False
     assert config.executable == Path("/opt/blender")

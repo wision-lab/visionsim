@@ -38,6 +38,7 @@ FILE_FORMATS = Literal[
 FILE: TypeAlias = int | None | IO[Any]
 EXR_CODECS = Literal["NONE", "PXR24", "ZIP", "PIZ", "RLE", "ZIPS", "DWAA", "DWAB"]
 COLOR_MODES = Literal["BW", "RGB", "RGBA"]
+RENDER_ENGINES = Literal["CYCLES", "EEVEE"]
 
 
 def _bytes_from_str(size: str | list[str]) -> int:

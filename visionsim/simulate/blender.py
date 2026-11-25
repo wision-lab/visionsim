@@ -23,7 +23,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from visionsim.simulate.config import ThermalConfig
-from visionsim.types import FILE
+from visionsim.simulate.engines import is_software_renderer, resolve_engine
+from visionsim.types import FILE, RENDER_ENGINES
 
 # Import only when type checking as to not introduce
 # dependency for blender. Block module typechecking.
@@ -2375,6 +2376,69 @@ class BlenderService(rpyc.Service):
         return selected
 
     @require_initialized_service
+    def exposed_set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+        resolved, family = resolve_engine(engine, self.scene.render.engine, bpy.app.version)
+
+        self.scene.render.engine = resolved
+        if family == "EEVEE":
+            # Temporal reprojection reuses prior frames, which breaks deterministic
+            # out-of-order and multi-job renders.
+            self.scene.eevee.use_taa_reprojection = False
+            try:
+                import gpu  # type: ignore
+
+                if hasattr(gpu, "init"):
+                    gpu.init()
+                renderer = gpu.platform.renderer_get()
+            except Exception:  # noqa: BLE001
+                renderer = ""
+            if renderer and is_software_renderer(renderer):
+                self.log.warning(f"EEVEE is using software rendering ({renderer}).")
+
+        self.log.info(f"Using render engine {resolved}.")
+        return family or resolved
+
+    @require_initialized_service
+    def exposed_eevee_settings(
+        self,
+        samples: int = 64,
+        use_raytracing: bool = False,
+        use_shadows: bool = True,
+    ) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+
+        Raises:
+            ValueError: raised when samples is not positive.
+        """
+        if resolve_engine(None, self.scene.render.engine, bpy.app.version)[1] != "EEVEE":
+            self.log.debug("Skipping EEVEE settings; scene is not using EEVEE.")
+            return
+
+        if samples <= 0:
+            raise ValueError(f"`samples` must be positive, got {samples}.")
+        self.scene.eevee.taa_render_samples = samples
+        self.scene.eevee.use_raytracing = use_raytracing
+        self.scene.eevee.use_shadows = use_shadows
+
+    @require_initialized_service
     def exposed_cycles_settings(
         self,
         device_type: str | None = None,
@@ -2404,9 +2468,7 @@ class BlenderService(rpyc.Service):
             list[str]: Name of activated devices.
         """
         if self.scene.render.engine.upper() != "CYCLES":
-            self.log.warning(
-                f"Using {self.scene.render.engine.upper()} rendering engine, with default OpenGL rendering device(s)."
-            )
+            self.log.debug("Skipping Cycles settings; scene is not using Cycles.")
             return []
 
         if use_denoising is not None:
@@ -2425,6 +2487,7 @@ class BlenderService(rpyc.Service):
         if not cycles_preferences.devices:
             raise RuntimeError("No devices found!")
 
+        activated_devices = []
         if device_type:
             if use_cpu is None:
                 raise ValueError("Parameter `use_cpu` needs to be set if setting device type.")
@@ -2433,9 +2496,10 @@ class BlenderService(rpyc.Service):
                 device.use = False
 
             requested = device_type.upper()
-            activated_devices = []
+            selected = self._select_devices(cycles_preferences.devices, requested, use_cpu)
+            gpu_devices = [device for device in selected if device.type.upper() != "CPU"]
 
-            for device in self._select_devices(cycles_preferences.devices, requested, use_cpu):
+            for device in selected:
                 self.log.info(f"Activated device {device.name}, {device.type}")
                 activated_devices.append(device.name)
                 device.use = True
@@ -2444,8 +2508,13 @@ class BlenderService(rpyc.Service):
             gpu = requested not in ("CPU", "NONE")
             cycles_preferences.compute_device_type = requested if gpu else "NONE"
             self.scene.cycles.device = "GPU" if gpu else "CPU"
-            return activated_devices
-        return []
+            renders_on_cpu = not gpu or not gpu_devices
+        else:
+            renders_on_cpu = self.scene.cycles.device == "CPU"
+
+        if renders_on_cpu:
+            self.log.warning("Cycles is using CPU rendering; renders will be slower than on a GPU device.")
+        return activated_devices
 
     @require_initialized_service
     def exposed_unbind_camera(self, clear_animations: bool = True) -> None:

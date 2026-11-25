@@ -75,13 +75,13 @@ def _prepare_render_job(
     _log_config(config, "Resolved configuration")
     _prepare_render(client, blend_file, root, config)
 
-    client.cycles_settings(
-        device_type=config.device_type,
-        adaptive_threshold=config.adaptive_threshold,
-        use_denoising=config.use_denoising,
-        max_samples=config.max_samples,
-        use_cpu=True,
-    )
+    engines = client.set_engine(config.engine)
+    engines = engines if isinstance(engines, tuple) else (engines,)
+    if len(set(engines)) > 1:
+        logger.warning("Clients resolved to different render engines: %s.", ", ".join(engines))
+
+    client.cycles_settings(**asdict(config.cycles), use_cpu=True)
+    client.eevee_settings(**asdict(config.eevee))
 
     if config.include_composites:
         client.include_composites(**asdict(config.composites))

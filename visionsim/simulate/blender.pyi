@@ -20,7 +20,7 @@ import rpyc.utils.server  # type: ignore
 from _typeshed import Incomplete
 from typing_extensions import Self
 
-from visionsim.types import COLOR_MODES, EXR_CODECS, FILE, FILE_FORMATS, UpdateFn
+from visionsim.types import COLOR_MODES, EXR_CODECS, FILE, FILE_FORMATS, RENDER_ENGINES, UpdateFn
 
 handlers: Iterable[logging.Handler] | None
 server_log: logging.Logger
@@ -1002,6 +1002,35 @@ class BlenderService(rpyc.Service):
         """
 
     @require_initialized_service
+    def exposed_set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @require_initialized_service
+    def exposed_eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+
+        Raises:
+            ValueError: raised when samples is not positive.
+        """
+
+    @require_initialized_service
     def exposed_cycles_settings(
         self,
         device_type: str | None = None,
@@ -1964,6 +1993,35 @@ class BlenderClient:
 
         Args:
             enable (bool): If true, enable animations.
+        """
+
+    @type_check_only
+    def set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @type_check_only
+    def eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+
+        Raises:
+            ValueError: raised when samples is not positive.
         """
 
     @type_check_only
@@ -3001,6 +3059,35 @@ class BlenderClients(tuple):
 
         Args:
             enable (bool): If true, enable animations.
+        """
+
+    @type_check_only
+    def set_engine(self, engine: RENDER_ENGINES | None = None) -> tuple[str,]:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @type_check_only
+    def eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+
+        Raises:
+            ValueError: raised when samples is not positive.
         """
 
     @type_check_only
