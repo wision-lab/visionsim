@@ -81,7 +81,7 @@ import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
 from peewee import SqliteDatabase
 
-from visionsim.simulate.camera import perspective_intrinsics
+from visionsim.simulate.camera import _fit_opencv_fisheye, perspective_intrinsics
 from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
 
 # Enable server-side logging
@@ -2564,6 +2564,108 @@ class BlenderService(rpyc.Service):
         """
         self.scene.frame_set(frame_number)
 
+    def _fisheye_camera_info(self) -> dict[str, Any]:
+        """Return intrinsics for a polynomial fisheye panorama camera."""
+        camera = self.camera.data
+
+        def pano_attr(name: str) -> Any:
+            """Read a panorama setting from camera data or, on Blender 3.6, its Cycles settings."""
+            if hasattr(camera, name):
+                return getattr(camera, name)
+            cycles = getattr(camera, "cycles", None)
+            if cycles is not None and hasattr(cycles, name):
+                return getattr(cycles, name)
+            raise RuntimeError(
+                f"Camera setting '{name}' is unavailable. On Blender 3.6, enable the Cycles add-on."
+            )
+
+        panorama_type = pano_attr("panorama_type")
+        if panorama_type != "FISHEYE_LENS_POLYNOMIAL":
+            raise RuntimeError(
+                f"Unsupported panorama type '{panorama_type}', expected 'FISHEYE_LENS_POLYNOMIAL'."
+            )
+
+        fov = float(pano_attr("fisheye_fov"))
+        k0 = float(pano_attr("fisheye_polynomial_k0"))
+        k1 = float(pano_attr("fisheye_polynomial_k1"))
+        k2 = float(pano_attr("fisheye_polynomial_k2"))
+        k3 = float(pano_attr("fisheye_polynomial_k3"))
+        k4 = float(pano_attr("fisheye_polynomial_k4"))
+
+        scale = self.scene.render.resolution_percentage / 100.0
+        w = int(self.scene.render.resolution_x * scale)
+        h = int(self.scene.render.resolution_y * scale)
+        pixel_aspect_x = self.scene.render.pixel_aspect_x
+        pixel_aspect_y = self.scene.render.pixel_aspect_y
+        fitted = _fit_opencv_fisheye(
+            k0=k0,
+            k1=k1,
+            k2=k2,
+            k3=k3,
+            k4=k4,
+            fov=fov,
+            sensor_width=camera.sensor_width,
+            sensor_height=camera.sensor_height,
+            sensor_fit=camera.sensor_fit,
+            width=w,
+            height=h,
+            pixel_aspect_x=pixel_aspect_x,
+            pixel_aspect_y=pixel_aspect_y,
+            shift_x=camera.shift_x,
+            shift_y=camera.shift_y,
+        )
+
+        blender_camera = {
+            "type": camera.type,
+            "panorama_type": panorama_type,
+            "sensor_width": camera.sensor_width,
+            "sensor_height": camera.sensor_height,
+            "sensor_fit": camera.sensor_fit,
+            "shift_x": camera.shift_x,
+            "shift_y": camera.shift_y,
+            "fisheye_fov": fov,
+            "fisheye_polynomial_k0": k0,
+            "fisheye_polynomial_k1": k1,
+            "fisheye_polynomial_k2": k2,
+            "fisheye_polynomial_k3": k3,
+            "fisheye_polynomial_k4": k4,
+            "width": w,
+            "height": h,
+            "resolution_percentage": self.scene.render.resolution_percentage,
+            "pixel_aspect": [pixel_aspect_x, pixel_aspect_y],
+        }
+        return {
+            "type": camera.type,
+            "clip_start": camera.clip_start,
+            "clip_end": camera.clip_end,
+            "sensor_width": camera.sensor_width,
+            "sensor_height": camera.sensor_height,
+            "sensor_fit": camera.sensor_fit,
+            "shift_x": camera.shift_x,
+            "shift_y": camera.shift_y,
+            "w": w,
+            "h": h,
+            "camera_model": "OPENCV_FISHEYE",
+            "fps": self.exposed_get_original_fps(),
+            "keyframe_scale": self._keyframe_scale,
+            "fl_x": fitted["fl_x"],
+            "fl_y": fitted["fl_y"],
+            "cx": fitted["cx"],
+            "cy": fitted["cy"],
+            "k1": fitted["k1"],
+            "k2": fitted["k2"],
+            "k3": fitted["k3"],
+            "k4": fitted["k4"],
+            "provenance": {
+                "source": panorama_type,
+                "blender_camera": blender_camera,
+                "fit": {
+                    "focal_scale": fitted["focal_scale"],
+                    "max_error_px": fitted["max_error_px"],
+                },
+            },
+        }
+
     @require_initialized_service
     def exposed_camera_info(self) -> dict[str, Any]:
         """Return a dictionary with camera intrinsics.
@@ -2571,9 +2673,12 @@ class BlenderService(rpyc.Service):
         Returns:
             dict[str, Any]: dictionary containing camera parameters.
         """
+        if self.camera.data.type == "PANO":
+            return self._fisheye_camera_info()
         if self.camera.data.type != "PERSP":
             raise RuntimeError(
-                f"Only perspective cameras are currently supported, got '{self.camera.data.type}' instead."
+                f"Only perspective cameras and fisheye panoramas are currently supported, "
+                f"got '{self.camera.data.type}' instead."
             )
 
         info = {

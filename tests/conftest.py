@@ -123,6 +123,32 @@ def _load_cube_scene(client, tmpdir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
+def pano_scene(executable, tmp_path_factory) -> Path:
+    """Generate a Cycles fisheye-polynomial copy of the cube scene."""
+    output = tmp_path_factory.mktemp("scenes") / "cube_pano.blend"
+    script = f"""
+import bpy
+camera = bpy.context.scene.camera.data
+camera.type = 'PANO'
+camera.panorama_type = 'FISHEYE_LENS_POLYNOMIAL'
+camera.fisheye_fov = 3.14
+camera.fisheye_polynomial_k0 = 0.0
+camera.fisheye_polynomial_k1 = -0.02
+camera.fisheye_polynomial_k2 = 0.0
+camera.fisheye_polynomial_k3 = 0.0
+camera.fisheye_polynomial_k4 = 0.0
+bpy.ops.wm.save_as_mainfile(filepath={str(output)!r})
+"""
+    subprocess.run(
+        [str(executable), "--background", str(SCENE), "--python-expr", script],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return output
+
+
+@pytest.fixture(scope="session")
 def cube_dataset(tmp_path_factory, executable) -> Path:
     # Note: If this fails and you're using flatpak, it might be because
     #   the application doesn't have read/write access to /tmp!

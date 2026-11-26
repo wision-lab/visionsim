@@ -182,6 +182,19 @@ def test_perspective_points_reproject_to_source_pixels(cube_dataset):
     assert np.percentile(errors, 99) < 1.0
 
 
+def test_pano_camera_info_declares_fisheye(tmp_path_factory, executable, pano_scene):
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(pano_scene.resolve(), tmpdir.resolve())
+        info = client.camera_info()
+
+        assert info["type"] == "PANO"
+        assert info["camera_model"] == "OPENCV_FISHEYE"
+        assert info["fl_x"] > 0
+        assert info["provenance"]["fit"]["max_error_px"] < 0.1
+
+
 def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
     tmpdir = tmp_path_factory.mktemp("camera-info")
     scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
@@ -190,8 +203,8 @@ def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
         client.initialize(scene.resolve(), tmpdir.resolve())
         info = client.camera_info()
 
-    assert info["type"] == "PERSP"
-    assert info["camera_model"] == "OPENCV"
+        assert info["type"] == "PERSP"
+        assert info["camera_model"] == "OPENCV"
 
 
 def test_transforms_schema(cube_dataset):
