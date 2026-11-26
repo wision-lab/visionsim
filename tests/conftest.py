@@ -153,6 +153,35 @@ def cube_dataset(tmp_path_factory, executable) -> Path:
     return tmpdir
 
 
+@pytest.fixture(scope="session")
+def eevee_dataset(tmp_path_factory, executable) -> Path:
+    if sys.platform == "win32":
+        pytest.skip("Headless EEVEE rendering is not supported on Windows")
+
+    tmpdir = tmp_path_factory.mktemp("renders-eevee")
+    log_dir = tmp_path_factory.mktemp("logs-eevee")
+
+    with BlenderClient.spawn(
+        executable=executable, timeout=30, log=sys.stdout if os.getenv("CI") == "true" else log_dir
+    ) as client:
+        _load_cube_scene(client, tmpdir)
+        try:
+            client.set_engine("EEVEE")
+        except RuntimeError as exc:
+            pytest.skip(str(exc))
+        client.eevee_settings(samples=1)
+        client.include_frames()
+        client.include_depths()
+        client.include_normals()
+        client.include_flows()
+        client.include_diffuse_pass(denoise=False)
+        client.include_specular_pass(denoise=False)
+        client.include_points()
+        client.render_animation()
+        client.save_file(tmpdir / "eevee_out.blend")
+    return tmpdir
+
+
 def _blender_version(executable: str | os.PathLike | None) -> tuple[int, int, int]:
     """Query the ``(major, minor, patch)`` version of the blender installation under test."""
     cmd = [str(executable)] if executable else ["blender"]

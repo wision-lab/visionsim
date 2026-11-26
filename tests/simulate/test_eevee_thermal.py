@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,9 @@ SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
 
 
 def test_eevee_thermal_restores_engine(tmp_path, executable):
+    if sys.platform == "win32":
+        pytest.skip("Headless EEVEE rendering is not supported on Windows")
+
     with BlenderClient.spawn(executable=executable, timeout=30, log=tmp_path / "logs") as client:
         client.initialize(SCENE, tmp_path)
         try:
