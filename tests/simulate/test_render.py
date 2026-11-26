@@ -144,6 +144,44 @@ def test_load_exrs(cube_dataset, subdir, shape, auto_collapse):
         assert Dataset.load_data(file, auto_collapse=auto_collapse).shape == shape
 
 
+def test_perspective_points_reproject_to_source_pixels(cube_dataset):
+    """Check rendered points, saved poses, and intrinsics agree on image orientation."""
+    points_meta = Metadata.load(cube_dataset / "points" / "transforms.db")
+    depths_meta = Metadata.load(cube_dataset / "depths" / "transforms.db")
+    depths = {frame.file_path: frame for frame in depths_meta.frames}
+
+    errors = []
+    for frame in points_meta.frames:
+        points = Dataset.load_data(cube_dataset / "points" / frame.file_path)
+        depth = np.squeeze(Dataset.load_data(cube_dataset / "depths" / depths[frame.file_path].file_path))
+
+        pose = np.asarray(frame.transform_matrix)
+        camera_points = (points - pose[:3, 3]) @ pose[:3, :3]
+        camera_points *= np.array([1.0, -1.0, -1.0])
+
+        valid = (
+            (depth > 0)
+            & (depth < 1e6)
+            & np.isfinite(camera_points).all(axis=-1)
+            & (camera_points[..., 2] > 0)
+        )
+        fl_x = frame.fl_x if frame.fl_x is not None else points_meta.fl_x
+        fl_y = frame.fl_y if frame.fl_y is not None else points_meta.fl_y
+        cx = frame.cx if frame.cx is not None else points_meta.cx
+        cy = frame.cy if frame.cy is not None else points_meta.cy
+        h = frame.h if frame.h is not None else points_meta.h
+        w = frame.w if frame.w is not None else points_meta.w
+        u = fl_x * camera_points[..., 0] / camera_points[..., 2] + cx
+        v = fl_y * camera_points[..., 1] / camera_points[..., 2] + cy
+
+        rows, cols = np.indices((h, w))
+        errors.extend(np.abs(u[valid] - cols[valid]))
+        errors.extend(np.abs(v[valid] - rows[valid]))
+
+    assert errors
+    assert np.percentile(errors, 99) < 1.0
+
+
 def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
     tmpdir = tmp_path_factory.mktemp("camera-info")
     scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
