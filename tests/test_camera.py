@@ -1,7 +1,15 @@
+import math
+
 import numpy as np
 import pytest
 
-from visionsim.simulate.camera import _fisheye_sensor_dimensions, perspective_depth_to_range, perspective_intrinsics
+from visionsim.simulate.camera import (
+    _fisheye_sensor_dimensions,
+    _fit_blender_fisheye,
+    _fit_opencv_fisheye,
+    perspective_depth_to_range,
+    perspective_intrinsics,
+)
 
 
 @pytest.mark.parametrize(
@@ -151,6 +159,244 @@ def test_fisheye_sensor_dimensions_rejects_invalid_input(kwargs, message):
 
     with pytest.raises(ValueError, match=message):
         _fisheye_sensor_dimensions(**args)
+
+
+def test_fit_opencv_fisheye_exact_equidistant():
+    focal_mm = 50.0
+    result = _fit_opencv_fisheye(
+        k0=0.0,
+        k1=-1 / focal_mm,
+        k2=0.0,
+        k3=0.0,
+        k4=0.0,
+        fov=3.14,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+
+    assert result["fl_x"] == pytest.approx(focal_mm * 800 / 36)
+    assert result["fl_y"] == pytest.approx(focal_mm * 400 / 18)
+    assert result["k1"] == pytest.approx(0, abs=1e-12)
+    assert result["max_error_px"] == pytest.approx(0, abs=1e-9)
+
+
+def test_fit_opencv_fisheye_polynomial():
+    result = _fit_opencv_fisheye(
+        k0=0.0,
+        k1=-1 / 50,
+        k2=0.0,
+        k3=1e-6,
+        k4=0.0,
+        fov=3.14,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+
+    assert result["max_error_px"] < 0.1
+    assert result["cx"] == pytest.approx(400)
+    assert result["cy"] == pytest.approx(200)
+    assert all(math.isfinite(result[key]) for key in ("fl_x", "fl_y", "k1", "k2", "k3", "k4"))
+
+
+@pytest.mark.parametrize(
+    ("sensor_fit", "width", "height", "pixel_aspect_x"),
+    [
+        ("AUTO", 800, 400, 1.0),
+        ("AUTO", 400, 800, 1.0),
+        ("HORIZONTAL", 800, 400, 1.0),
+        ("VERTICAL", 800, 400, 1.0),
+        ("AUTO", 800, 400, 2.0),
+        ("AUTO", 400, 200, 1.0),
+    ],
+)
+def test_fit_opencv_fisheye_matches_blender_projection(sensor_fit, width, height, pixel_aspect_x):
+    fov = 3.14
+    k = (0.0, -1 / 50, 0.0, 1e-6, 0.0)
+    result = _fit_opencv_fisheye(
+        k0=k[0],
+        k1=k[1],
+        k2=k[2],
+        k3=k[3],
+        k4=k[4],
+        fov=fov,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit=sensor_fit,
+        width=width,
+        height=height,
+        pixel_aspect_x=pixel_aspect_x,
+    )
+    eff_w, eff_h = _fisheye_sensor_dimensions(
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit=sensor_fit,
+        width=width,
+        height=height,
+        pixel_aspect_x=pixel_aspect_x,
+    )
+
+    errors = []
+    for radius in np.linspace(0.0, math.hypot(eff_w / 2, eff_h / 2), 32):
+        theta = -(k[0] + k[1] * radius + k[2] * radius**2 + k[3] * radius**3 + k[4] * radius**4)
+        if theta > fov / 2:
+            continue
+        theta_d = theta * (
+            1 + result["k1"] * theta**2 + result["k2"] * theta**4
+            + result["k3"] * theta**6 + result["k4"] * theta**8
+        )
+        for phi in np.linspace(0.0, 2 * math.pi, 8, endpoint=False):
+            blender_u = result["cx"] + radius * math.cos(phi) * width / eff_w
+            blender_v = result["cy"] + radius * math.sin(phi) * height / eff_h
+            opencv_u = result["cx"] + result["fl_x"] * theta_d * math.cos(phi)
+            opencv_v = result["cy"] + result["fl_y"] * theta_d * math.sin(phi)
+            errors.append(math.hypot(opencv_u - blender_u, opencv_v - blender_v))
+
+    assert errors
+    assert max(errors) < 0.1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"k0": 1e-3}, "k0"),
+        ({"k1": 0.0}, "negative k1"),
+        ({"fov": 0.0}, "Field of view"),
+        ({"k3": 1e-3}, "not monotonic"),
+        ({"k3": -1e-3}, "exceeds pi"),
+    ],
+)
+def test_fit_opencv_fisheye_rejects_invalid_polynomial(kwargs, message):
+    args = {
+        "k0": 0.0,
+        "k1": -1 / 50,
+        "k2": 0.0,
+        "k3": 0.0,
+        "k4": 0.0,
+        "fov": 3.14,
+        "sensor_width": 36.0,
+        "sensor_height": 24.0,
+        "sensor_fit": "AUTO",
+        "width": 800,
+        "height": 400,
+    } | kwargs
+
+    with pytest.raises(ValueError, match=message):
+        _fit_opencv_fisheye(**args)
+
+
+def test_fit_blender_fisheye_roundtrip():
+    forward = _fit_opencv_fisheye(
+        k0=0.0,
+        k1=-1 / 50,
+        k2=0.0,
+        k3=1e-6,
+        k4=0.0,
+        fov=3.14,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+    reverse = _fit_blender_fisheye(
+        fl_x=forward["fl_x"],
+        fl_y=forward["fl_y"],
+        k1=forward["k1"],
+        k2=forward["k2"],
+        k3=forward["k3"],
+        k4=forward["k4"],
+        fov=3.14,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+
+    assert reverse["k0"] == pytest.approx(0, abs=1e-8)
+    assert reverse["k1"] == pytest.approx(-1 / 50, rel=1e-6)
+    assert reverse["k3"] == pytest.approx(1e-6, rel=1e-5)
+    assert reverse["max_error_px"] < 1e-4
+
+
+def test_fit_blender_fisheye_matches_opencv_mapping():
+    fov = 3.14
+    forward = _fit_opencv_fisheye(
+        k0=0.0,
+        k1=-1 / 50,
+        k2=0.0,
+        k3=1e-6,
+        k4=0.0,
+        fov=fov,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+    reverse = _fit_blender_fisheye(
+        fl_x=forward["fl_x"],
+        fl_y=forward["fl_y"],
+        k1=forward["k1"],
+        k2=forward["k2"],
+        k3=forward["k3"],
+        k4=forward["k4"],
+        fov=fov,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+
+    eff_w, eff_h = _fisheye_sensor_dimensions(
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+    )
+    sensor_radius = math.hypot(eff_w / 2, eff_h / 2)
+    errors = []
+    for theta in np.linspace(0.0, fov / 2, 64):
+        theta_d = theta * (
+            1 + forward["k1"] * theta**2 + forward["k2"] * theta**4
+            + forward["k3"] * theta**6 + forward["k4"] * theta**8
+        )
+        radius = forward["focal_scale"] * theta_d
+        if radius > sensor_radius:
+            continue
+        theta_blender = -(
+            reverse["k0"] + reverse["k1"] * radius + reverse["k2"] * radius**2
+            + reverse["k3"] * radius**3 + reverse["k4"] * radius**4
+        )
+        errors.append(abs(theta_blender - theta) * forward["fl_x"])
+
+    assert max(errors) < 0.1
+
+
+def test_fit_blender_fisheye_rejects_inconsistent_focals():
+    with pytest.raises(ValueError, match="different sensor focal scales"):
+        _fit_blender_fisheye(
+            fl_x=1000.0,
+            fl_y=1100.0,
+            k1=0.0,
+            k2=0.0,
+            k3=0.0,
+            k4=0.0,
+            fov=3.14,
+            sensor_width=36.0,
+            sensor_height=24.0,
+            sensor_fit="AUTO",
+            width=800,
+            height=400,
+        )
 
 
 def test_perspective_depth_to_range():

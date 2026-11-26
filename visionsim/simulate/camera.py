@@ -24,14 +24,14 @@ def perspective_intrinsics(
     uses the width; ``VERTICAL`` uses the height. Pixels are assumed square.
 
     Args:
-        lens: Camera focal length in millimetres.
-        sensor_width: Sensor width in millimetres.
-        sensor_height: Sensor height in millimetres.
-        sensor_fit: One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
-        width: Rendered image width in pixels, after ``resolution_percentage``.
-        height: Rendered image height in pixels, after ``resolution_percentage``.
-        shift_x: Blender horizontal lens shift in sensor units.
-        shift_y: Blender vertical lens shift in sensor units.
+        lens (float): Camera focal length in millimetres.
+        sensor_width (float): Sensor width in millimetres.
+        sensor_height (float): Sensor height in millimetres.
+        sensor_fit (str): One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
+        width (int): Rendered image width in pixels, after ``resolution_percentage``.
+        height (int): Rendered image height in pixels, after ``resolution_percentage``.
+        shift_x (float): Blender horizontal lens shift in sensor units.
+        shift_y (float): Blender vertical lens shift in sensor units.
 
     Returns:
         dict[str, float]: ``fl_x``, ``fl_y``, ``cx``, ``cy`` and the shift values in pixels.
@@ -105,13 +105,13 @@ def _fisheye_sensor_dimensions(
     <https://projects.blender.org/blender/blender/src/branch/main/intern/cycles/blender/camera.cpp>`__.
 
     Args:
-        sensor_width: Sensor width in millimetres.
-        sensor_height: Sensor height in millimetres.
-        sensor_fit: One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
-        width: Rendered image width in pixels, after ``resolution_percentage``.
-        height: Rendered image height in pixels, after ``resolution_percentage``.
-        pixel_aspect_x: Horizontal pixel aspect ratio.
-        pixel_aspect_y: Vertical pixel aspect ratio.
+        sensor_width (float): Sensor width in millimetres.
+        sensor_height (float): Sensor height in millimetres.
+        sensor_fit (str): One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
+        width (int): Rendered image width in pixels, after ``resolution_percentage``.
+        height (int): Rendered image height in pixels, after ``resolution_percentage``.
+        pixel_aspect_x (float): Horizontal pixel aspect ratio.
+        pixel_aspect_y (float): Vertical pixel aspect ratio.
 
     Returns:
         tuple[float, float]: Effective sensor width and height in millimetres.
@@ -150,6 +150,208 @@ def _fisheye_sensor_dimensions(
     return float(sensor_size * fit_x / fit_y), float(sensor_size)
 
 
+def _fit_opencv_fisheye(
+    *,
+    k0: float,
+    k1: float,
+    k2: float,
+    k3: float,
+    k4: float,
+    fov: float,
+    sensor_width: float,
+    sensor_height: float,
+    sensor_fit: str,
+    width: int,
+    height: int,
+    pixel_aspect_x: float = 1.0,
+    pixel_aspect_y: float = 1.0,
+    shift_x: float = 0.0,
+    shift_y: float = 0.0,
+) -> dict[str, float]:
+    r"""Fit Blender's :math:`\theta(r)` fisheye polynomial to OpenCV's :math:`r(\theta)` model.
+
+    Blender stores angle as a quartic of sensor radius. OpenCV stores pixel
+    radius as :math:`fl \theta (1 + k_1 \theta^2 + \dots + k_4 \theta^8)`. Both
+    are linear in the coefficients, so one least-squares solve fits focal
+    length and distortion together.
+
+    Args:
+        k0 (float): Blender polynomial constant term.
+        k1 (float): Blender polynomial linear coefficient.
+        k2 (float): Blender polynomial quadratic coefficient.
+        k3 (float): Blender polynomial cubic coefficient.
+        k4 (float): Blender polynomial quartic coefficient.
+        fov (float): Panoramic field of view in radians.
+        sensor_width (float): Sensor width in millimetres.
+        sensor_height (float): Sensor height in millimetres.
+        sensor_fit (str): One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
+        width (int): Rendered image width in pixels, after ``resolution_percentage``.
+        height (int): Rendered image height in pixels, after ``resolution_percentage``.
+        pixel_aspect_x (float): Horizontal pixel aspect ratio.
+        pixel_aspect_y (float): Vertical pixel aspect ratio.
+        shift_x (float): Blender horizontal lens shift.
+        shift_y (float): Blender vertical lens shift.
+
+    Returns:
+        dict[str, float]: OpenCV fisheye intrinsics plus ``focal_scale`` and
+        ``max_error_px``.
+
+    Raises:
+        ValueError: If the source polynomial is invalid, non-monotonic, or exceeds pi.
+    """
+    if abs(k0) > 1e-4:
+        raise ValueError(f"Expected k0 near zero, got {k0}.")
+    if k1 >= 0:
+        raise ValueError(f"Expected negative k1, got {k1}.")
+    if fov <= 0 or not math.isfinite(fov):
+        raise ValueError(f"Field of view must be positive and finite, got {fov}.")
+
+    eff_w, eff_h = _fisheye_sensor_dimensions(
+        sensor_width=sensor_width,
+        sensor_height=sensor_height,
+        sensor_fit=sensor_fit,
+        width=width,
+        height=height,
+        pixel_aspect_x=pixel_aspect_x,
+        pixel_aspect_y=pixel_aspect_y,
+    )
+
+    sensor_radius = math.hypot(eff_w / 2, eff_h / 2)
+    radius = np.linspace(0.0, sensor_radius, 1024)
+    theta = -(k0 + k1 * radius + k2 * radius**2 + k3 * radius**3 + k4 * radius**4)
+
+    if not np.all(np.diff(theta) > 0):
+        raise ValueError("Blender fisheye polynomial is not monotonic.")
+    if theta[-1] > math.pi:
+        raise ValueError(f"Blender fisheye polynomial exceeds pi radians ({theta[-1]}).")
+
+    keep = theta <= fov / 2
+    if keep.sum() < 5:
+        raise ValueError("Fisheye field of view leaves too few fit samples.")
+    theta = theta[keep]
+    pixel_radius = radius[keep] * width / eff_w
+
+    powers = np.stack([theta, theta**3, theta**5, theta**7, theta**9], axis=1)
+    coefficients, *_ = np.linalg.lstsq(powers, pixel_radius, rcond=None)
+    fl_x = float(coefficients[0])
+    if fl_x <= 0 or not math.isfinite(fl_x):
+        raise ValueError(f"Fisheye fit produced invalid focal length {fl_x}.")
+
+    k1_out, k2_out, k3_out, k4_out = (float(value) for value in coefficients[1:] / fl_x)
+    max_error_px = float(np.max(np.abs(powers @ coefficients - pixel_radius)))
+
+    focal_scale = fl_x * eff_w / width
+    return {
+        "fl_x": fl_x,
+        "fl_y": float(focal_scale * height / eff_h),
+        "cx": float((0.5 - shift_x) * width),
+        "cy": float((0.5 + shift_y) * height),
+        "k1": k1_out,
+        "k2": k2_out,
+        "k3": k3_out,
+        "k4": k4_out,
+        "focal_scale": float(focal_scale),
+        "max_error_px": max_error_px,
+    }
+
+
+def _fit_blender_fisheye(
+    *,
+    fl_x: float,
+    fl_y: float,
+    k1: float,
+    k2: float,
+    k3: float,
+    k4: float,
+    fov: float,
+    sensor_width: float,
+    sensor_height: float,
+    sensor_fit: str,
+    width: int,
+    height: int,
+    pixel_aspect_x: float = 1.0,
+    pixel_aspect_y: float = 1.0,
+) -> dict[str, float]:
+    r"""Fit OpenCV's :math:`r(\theta)` model back to Blender's :math:`\theta(r)` polynomial.
+
+    Args:
+        fl_x (float): OpenCV focal length in pixels along X.
+        fl_y (float): OpenCV focal length in pixels along Y.
+        k1 (float): OpenCV radial coefficient.
+        k2 (float): OpenCV radial coefficient.
+        k3 (float): OpenCV radial coefficient.
+        k4 (float): OpenCV radial coefficient.
+        fov (float): Panoramic field of view in radians.
+        sensor_width (float): Sensor width in millimetres.
+        sensor_height (float): Sensor height in millimetres.
+        sensor_fit (str): One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
+        width (int): Rendered image width in pixels, after ``resolution_percentage``.
+        height (int): Rendered image height in pixels, after ``resolution_percentage``.
+        pixel_aspect_x (float): Horizontal pixel aspect ratio.
+        pixel_aspect_y (float): Vertical pixel aspect ratio.
+
+    Returns:
+        dict[str, float]: Blender ``k0..k4`` plus ``max_error_px``.
+
+    Raises:
+        ValueError: If the focal lengths are inconsistent with the effective
+            sensor, or the sampled mapping is not monotonic.
+    """
+    if fl_x <= 0 or fl_y <= 0 or not math.isfinite(fl_x) or not math.isfinite(fl_y):
+        raise ValueError(f"Focal lengths must be positive and finite, got ({fl_x}, {fl_y}).")
+    if fov <= 0 or not math.isfinite(fov):
+        raise ValueError(f"Field of view must be positive and finite, got {fov}.")
+
+    eff_w, eff_h = _fisheye_sensor_dimensions(
+        sensor_width=sensor_width,
+        sensor_height=sensor_height,
+        sensor_fit=sensor_fit,
+        width=width,
+        height=height,
+        pixel_aspect_x=pixel_aspect_x,
+        pixel_aspect_y=pixel_aspect_y,
+    )
+    focal_scale_x = fl_x * eff_w / width
+    focal_scale_y = fl_y * eff_h / height
+    if not math.isclose(focal_scale_x, focal_scale_y, rel_tol=1e-6):
+        raise ValueError(
+            f"Focal lengths imply different sensor focal scales: {focal_scale_x} vs {focal_scale_y}."
+        )
+    focal_scale = (focal_scale_x + focal_scale_y) / 2
+
+    theta = np.linspace(0.0, fov / 2, 1024)
+    theta_d = theta * (1 + k1 * theta**2 + k2 * theta**4 + k3 * theta**6 + k4 * theta**8)
+    radius = focal_scale * theta_d
+    if np.any(np.diff(radius) <= 0):
+        raise ValueError("OpenCV fisheye mapping is not monotonic.")
+
+    sensor_radius = math.hypot(eff_w / 2, eff_h / 2)
+    keep = radius <= sensor_radius
+    if keep.sum() < 5:
+        raise ValueError("Effective sensor leaves too few samples for the reverse fit.")
+    theta = theta[keep]
+    radius = radius[keep]
+    pixel_radius = radius * fl_x / focal_scale
+
+    powers = np.stack([np.ones_like(radius), radius, radius**2, radius**3, radius**4], axis=1)
+    coefficients, *_ = np.linalg.lstsq(powers, theta, rcond=None)
+    theta_fit = powers @ coefficients
+    theta_fit_d = theta_fit * (
+        1 + k1 * theta_fit**2 + k2 * theta_fit**4 + k3 * theta_fit**6 + k4 * theta_fit**8
+    )
+    max_error_px = float(np.max(np.abs(fl_x * theta_fit_d - pixel_radius)))
+
+    k0, k1_out, k2_out, k3_out, k4_out = (float(-value) for value in coefficients)
+    return {
+        "k0": k0,
+        "k1": k1_out,
+        "k2": k2_out,
+        "k3": k3_out,
+        "k4": k4_out,
+        "max_error_px": max_error_px,
+    }
+
+
 def perspective_depth_to_range(
     depth: npt.NDArray[np.floating],
     *,
@@ -168,11 +370,11 @@ def perspective_depth_to_range(
     ``cx``/``cy``, so no separate shift arguments are needed here.
 
     Args:
-        depth: Z depth map of shape ``(height, width)``.
-        fl_x: Focal length in pixels along X.
-        fl_y: Focal length in pixels along Y.
-        cx: Principal point X in pixels, including lens shift.
-        cy: Principal point Y in pixels, including lens shift.
+        depth (npt.NDArray[np.floating]): Z depth map of shape ``(height, width)``.
+        fl_x (float): Focal length in pixels along X.
+        fl_y (float): Focal length in pixels along Y.
+        cx (float): Principal point X in pixels, including lens shift.
+        cy (float): Principal point Y in pixels, including lens shift.
 
     Returns:
         npt.NDArray[np.floating]: Euclidean range with the same shape as ``depth``.
