@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from visionsim.simulate.camera import perspective_depth_to_range, perspective_intrinsics
+from visionsim.simulate.camera import _fisheye_sensor_dimensions, perspective_depth_to_range, perspective_intrinsics
 
 
 @pytest.mark.parametrize(
@@ -100,6 +100,57 @@ def test_perspective_intrinsics_rejects_invalid_input(kwargs, message):
 
     with pytest.raises(ValueError, match=message):
         perspective_intrinsics(**args)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "sensor_fit", "pixel_aspect_x", "pixel_aspect_y", "expected"),
+    [
+        (800, 400, "AUTO", 1.0, 1.0, (36.0, 18.0)),
+        (400, 800, "AUTO", 1.0, 1.0, (18.0, 36.0)),
+        (800, 800, "AUTO", 1.0, 1.0, (36.0, 36.0)),
+        (800, 400, "AUTO", 2.0, 1.0, (36.0, 9.0)),
+        (400, 800, "AUTO", 1.0, 2.0, (9.0, 36.0)),
+        (800, 400, "HORIZONTAL", 1.0, 1.0, (36.0, 18.0)),
+        (800, 400, "VERTICAL", 1.0, 1.0, (48.0, 24.0)),
+        (400, 800, "HORIZONTAL", 1.0, 1.0, (36.0, 72.0)),
+    ],
+)
+def test_fisheye_sensor_dimensions(width, height, sensor_fit, pixel_aspect_x, pixel_aspect_y, expected):
+    assert _fisheye_sensor_dimensions(
+        sensor_width=36,
+        sensor_height=24,
+        sensor_fit=sensor_fit,
+        width=width,
+        height=height,
+        pixel_aspect_x=pixel_aspect_x,
+        pixel_aspect_y=pixel_aspect_y,
+    ) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"sensor_fit": "SIDEWAYS"}, "sensor_fit"),
+        ({"width": 0}, "Image dimensions"),
+        ({"height": -1}, "Image dimensions"),
+        ({"sensor_width": 0}, "Sensor dimensions"),
+        ({"sensor_height": -1}, "Sensor dimensions"),
+        ({"pixel_aspect_x": 0}, "Pixel aspect"),
+        ({"pixel_aspect_y": -1}, "Pixel aspect"),
+        ({"pixel_aspect_x": float("nan")}, "Pixel aspect"),
+    ],
+)
+def test_fisheye_sensor_dimensions_rejects_invalid_input(kwargs, message):
+    args = {
+        "sensor_width": 36,
+        "sensor_height": 24,
+        "sensor_fit": "AUTO",
+        "width": 800,
+        "height": 400,
+    } | kwargs
+
+    with pytest.raises(ValueError, match=message):
+        _fisheye_sensor_dimensions(**args)
 
 
 def test_perspective_depth_to_range():

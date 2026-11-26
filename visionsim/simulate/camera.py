@@ -83,6 +83,73 @@ def perspective_intrinsics(
     }
 
 
+def _fisheye_sensor_dimensions(
+    *,
+    sensor_width: float,
+    sensor_height: float,
+    sensor_fit: str,
+    width: int,
+    height: int,
+    pixel_aspect_x: float = 1.0,
+    pixel_aspect_y: float = 1.0,
+) -> tuple[float, float]:
+    """Compute the effective sensor size for panoramic fisheye cameras.
+
+    Panoramic fisheye/equisolid cameras in Cycles and EEVEE 5.3+ do not use the
+    perspective fit rule. They fit the sensor to the rendered aspect ratio,
+    including pixel aspect, and return the effective sensor rectangle in
+    millimetres. Blender exposes the render resolution and sensor settings, but
+    not the effective rectangle Cycles computes for panoramic cameras; this
+    reproduces that calculation. Mirrors ``blender_camera_sync`` in the
+    `Cycles camera source
+    <https://projects.blender.org/blender/blender/src/branch/main/intern/cycles/blender/camera.cpp>`__.
+
+    Args:
+        sensor_width: Sensor width in millimetres.
+        sensor_height: Sensor height in millimetres.
+        sensor_fit: One of ``"AUTO"``, ``"HORIZONTAL"`` or ``"VERTICAL"``.
+        width: Rendered image width in pixels, after ``resolution_percentage``.
+        height: Rendered image height in pixels, after ``resolution_percentage``.
+        pixel_aspect_x: Horizontal pixel aspect ratio.
+        pixel_aspect_y: Vertical pixel aspect ratio.
+
+    Returns:
+        tuple[float, float]: Effective sensor width and height in millimetres.
+
+    Raises:
+        ValueError: If a dimension, sensor size or pixel aspect is not positive, or if
+            ``sensor_fit`` is not understood.
+    """
+    fit = sensor_fit.upper()
+    if fit not in {"AUTO", "HORIZONTAL", "VERTICAL"}:
+        raise ValueError(f"Expected sensor_fit to be AUTO, HORIZONTAL or VERTICAL, got {sensor_fit!r}.")
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Image dimensions must be positive, got {width}x{height}.")
+    if sensor_width <= 0 or sensor_height <= 0:
+        raise ValueError(f"Sensor dimensions must be positive, got {sensor_width}x{sensor_height}.")
+    if pixel_aspect_x <= 0 or pixel_aspect_y <= 0:
+        raise ValueError(f"Pixel aspect ratios must be positive, got ({pixel_aspect_x}, {pixel_aspect_y}).")
+    if not math.isfinite(pixel_aspect_x) or not math.isfinite(pixel_aspect_y):
+        raise ValueError(f"Pixel aspect ratios must be finite, got ({pixel_aspect_x}, {pixel_aspect_y}).")
+
+    fit_x = width * pixel_aspect_x
+    fit_y = height * pixel_aspect_y
+
+    if fit == "HORIZONTAL":
+        sensor_size = sensor_width
+        horizontal_fit = True
+    elif fit == "VERTICAL":
+        sensor_size = sensor_height
+        horizontal_fit = False
+    else:
+        sensor_size = sensor_width
+        horizontal_fit = fit_x > fit_y
+
+    if horizontal_fit:
+        return float(sensor_size), float(sensor_size * fit_y / fit_x)
+    return float(sensor_size * fit_x / fit_y), float(sensor_size)
+
+
 def perspective_depth_to_range(
     depth: npt.NDArray[np.floating],
     *,
