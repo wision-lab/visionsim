@@ -81,7 +81,12 @@ import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
 from peewee import SqliteDatabase
 
-from visionsim.simulate.camera import _fit_opencv_fisheye, perspective_intrinsics
+from visionsim.simulate.camera import (
+    _fisheye_sensor_dimensions,
+    _fit_opencv_fisheye,
+    _fit_opencv_fisheye_from_mapping,
+    perspective_intrinsics,
+)
 from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
 
 # Enable server-side logging
@@ -562,6 +567,7 @@ class BlenderService(rpyc.Service):
         self._initialized: bool = False
         self._keyframe_scale: float = 1.0
         self._warned_no_outputs: bool = False
+        self._pano_conversion_warned: bool = False
         self._outputs: dict[str, Any] = {}
         self._camera: bpy.types.Camera | None = None
         self._thermal_radiance: dict[str, Any] | None = None
@@ -616,6 +622,7 @@ class BlenderService(rpyc.Service):
         self._initialized = False
         self._keyframe_scale = 1.0
         self._warned_no_outputs = False
+        self._pano_conversion_warned = False
         self._outputs = {}
         self._camera = None
         self._thermal_radiance = None
@@ -2580,40 +2587,83 @@ class BlenderService(rpyc.Service):
             )
 
         panorama_type = pano_attr("panorama_type")
-        if panorama_type != "FISHEYE_LENS_POLYNOMIAL":
-            raise RuntimeError(
-                f"Unsupported panorama type '{panorama_type}', expected 'FISHEYE_LENS_POLYNOMIAL'."
-            )
-
         fov = float(pano_attr("fisheye_fov"))
-        k0 = float(pano_attr("fisheye_polynomial_k0"))
-        k1 = float(pano_attr("fisheye_polynomial_k1"))
-        k2 = float(pano_attr("fisheye_polynomial_k2"))
-        k3 = float(pano_attr("fisheye_polynomial_k3"))
-        k4 = float(pano_attr("fisheye_polynomial_k4"))
-
         scale = self.scene.render.resolution_percentage / 100.0
         w = int(self.scene.render.resolution_x * scale)
         h = int(self.scene.render.resolution_y * scale)
         pixel_aspect_x = self.scene.render.pixel_aspect_x
         pixel_aspect_y = self.scene.render.pixel_aspect_y
-        fitted = _fit_opencv_fisheye(
-            k0=k0,
-            k1=k1,
-            k2=k2,
-            k3=k3,
-            k4=k4,
-            fov=fov,
-            sensor_width=camera.sensor_width,
-            sensor_height=camera.sensor_height,
-            sensor_fit=camera.sensor_fit,
-            width=w,
-            height=h,
-            pixel_aspect_x=pixel_aspect_x,
-            pixel_aspect_y=pixel_aspect_y,
-            shift_x=camera.shift_x,
-            shift_y=camera.shift_y,
-        )
+
+        converted = panorama_type in {"FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID"}
+        if panorama_type == "FISHEYE_LENS_POLYNOMIAL":
+            k0 = float(pano_attr("fisheye_polynomial_k0"))
+            k1 = float(pano_attr("fisheye_polynomial_k1"))
+            k2 = float(pano_attr("fisheye_polynomial_k2"))
+            k3 = float(pano_attr("fisheye_polynomial_k3"))
+            k4 = float(pano_attr("fisheye_polynomial_k4"))
+            fitted = _fit_opencv_fisheye(
+                k0=k0,
+                k1=k1,
+                k2=k2,
+                k3=k3,
+                k4=k4,
+                fov=fov,
+                sensor_width=camera.sensor_width,
+                sensor_height=camera.sensor_height,
+                sensor_fit=camera.sensor_fit,
+                width=w,
+                height=h,
+                pixel_aspect_x=pixel_aspect_x,
+                pixel_aspect_y=pixel_aspect_y,
+                shift_x=camera.shift_x,
+                shift_y=camera.shift_y,
+            )
+        elif converted:
+            # Blender's fisheye_lens is the focal length in millimetres for these projections.
+            fisheye_lens = float(pano_attr("fisheye_lens"))
+            if fisheye_lens <= 0 or not np.isfinite(fisheye_lens):
+                raise RuntimeError(f"Fisheye lens focal length must be positive, got {fisheye_lens}.")
+
+            eff_w, eff_h = _fisheye_sensor_dimensions(
+                sensor_width=camera.sensor_width,
+                sensor_height=camera.sensor_height,
+                sensor_fit=camera.sensor_fit,
+                width=w,
+                height=h,
+                pixel_aspect_x=pixel_aspect_x,
+                pixel_aspect_y=pixel_aspect_y,
+            )
+            sensor_radius = float(np.hypot(eff_w / 2, eff_h / 2))
+            if panorama_type == "FISHEYE_EQUIDISTANT":
+                max_radius = min(sensor_radius, fisheye_lens * fov / 2)
+                radius = np.linspace(0.0, max_radius, 1024)
+                theta = radius / fisheye_lens
+            else:
+                max_radius = min(sensor_radius, 2 * fisheye_lens * np.sin(fov / 4))
+                radius = np.linspace(0.0, max_radius, 1024)
+                theta = 2 * np.arcsin(radius / (2 * fisheye_lens))
+
+            fitted = _fit_opencv_fisheye_from_mapping(
+                radius=radius,
+                theta=theta,
+                fov=fov,
+                eff_w=eff_w,
+                eff_h=eff_h,
+                width=w,
+                height=h,
+                shift_x=camera.shift_x,
+                shift_y=camera.shift_y,
+            )
+            if not self._pano_conversion_warned:
+                self.log.warning(
+                    f"Converting {panorama_type} panorama to a fisheye polynomial "
+                    f"({fitted['max_error_px']:.3f} px max error)."
+                )
+                self._pano_conversion_warned = True
+        else:
+            raise RuntimeError(
+                f"Unsupported panorama type '{panorama_type}', expected polynomial or fisheye."
+            )
 
         blender_camera = {
             "type": camera.type,
@@ -2624,16 +2674,23 @@ class BlenderService(rpyc.Service):
             "shift_x": camera.shift_x,
             "shift_y": camera.shift_y,
             "fisheye_fov": fov,
-            "fisheye_polynomial_k0": k0,
-            "fisheye_polynomial_k1": k1,
-            "fisheye_polynomial_k2": k2,
-            "fisheye_polynomial_k3": k3,
-            "fisheye_polynomial_k4": k4,
             "width": w,
             "height": h,
             "resolution_percentage": self.scene.render.resolution_percentage,
             "pixel_aspect": [pixel_aspect_x, pixel_aspect_y],
         }
+        if converted:
+            blender_camera["fisheye_lens"] = fisheye_lens
+        else:
+            blender_camera.update(
+                {
+                    "fisheye_polynomial_k0": k0,
+                    "fisheye_polynomial_k1": k1,
+                    "fisheye_polynomial_k2": k2,
+                    "fisheye_polynomial_k3": k3,
+                    "fisheye_polynomial_k4": k4,
+                }
+            )
         return {
             "type": camera.type,
             "clip_start": camera.clip_start,

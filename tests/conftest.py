@@ -123,29 +123,30 @@ def _load_cube_scene(client, tmpdir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
-def pano_scene(executable, tmp_path_factory) -> Path:
-    """Generate a Cycles fisheye-polynomial copy of the cube scene."""
-    output = tmp_path_factory.mktemp("scenes") / "cube_pano.blend"
-    script = f"""
-import bpy
-camera = bpy.context.scene.camera.data
-camera.type = 'PANO'
-camera.panorama_type = 'FISHEYE_LENS_POLYNOMIAL'
-camera.fisheye_fov = 3.14
-camera.fisheye_polynomial_k0 = 0.0
-camera.fisheye_polynomial_k1 = -0.02
-camera.fisheye_polynomial_k2 = 0.0
-camera.fisheye_polynomial_k3 = 0.0
-camera.fisheye_polynomial_k4 = 0.0
-bpy.ops.wm.save_as_mainfile(filepath={str(output)!r})
-"""
-    subprocess.run(
-        [str(executable), "--background", str(SCENE), "--python-expr", script],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return output
+def pano_scene_factory(executable, tmp_path_factory):
+    def make(panorama_type: str, **settings: float) -> Path:
+        output = tmp_path_factory.mktemp("scenes") / f"cube_{panorama_type.lower()}.blend"
+        settings = {
+            "fisheye_fov": 3.14,
+            "fisheye_polynomial_k0": 0.0,
+            "fisheye_polynomial_k1": -0.02,
+            "fisheye_polynomial_k2": 0.0,
+            "fisheye_polynomial_k3": 0.0,
+            "fisheye_polynomial_k4": 0.0,
+        } | settings
+        service = f"{Path(__file__).parent / 'simulate' / 'pano_setup_service.py'}:PanoSetupService"
+        with BlenderClient.spawn(executable=executable, service=service, timeout=30) as client:
+            client.initialize(SCENE.resolve(), output.parent.resolve())
+            client.set_panorama(panorama_type, settings)
+            client.save_file(output)
+        return output
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def pano_scene(pano_scene_factory) -> Path:
+    return pano_scene_factory("FISHEYE_LENS_POLYNOMIAL")
 
 
 @pytest.fixture(scope="session")

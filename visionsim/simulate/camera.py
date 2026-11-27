@@ -219,7 +219,32 @@ def _fit_opencv_fisheye(
     sensor_radius = math.hypot(eff_w / 2, eff_h / 2)
     radius = np.linspace(0.0, sensor_radius, 1024)
     theta = -(k0 + k1 * radius + k2 * radius**2 + k3 * radius**3 + k4 * radius**4)
+    return _fit_opencv_fisheye_from_mapping(
+        radius=radius,
+        theta=theta,
+        fov=fov,
+        eff_w=eff_w,
+        eff_h=eff_h,
+        width=width,
+        height=height,
+        shift_x=shift_x,
+        shift_y=shift_y,
+    )
 
+
+def _fit_opencv_fisheye_from_mapping(
+    *,
+    radius: npt.NDArray[np.floating],
+    theta: npt.NDArray[np.floating],
+    fov: float,
+    eff_w: float,
+    eff_h: float,
+    width: int,
+    height: int,
+    shift_x: float = 0.0,
+    shift_y: float = 0.0,
+) -> dict[str, float]:
+    """Fit OpenCV fisheye intrinsics to sampled Blender ``theta(r)`` pairs."""
     if not np.all(np.diff(theta) > 0):
         raise ValueError("Blender fisheye polynomial is not monotonic.")
     if theta[-1] > math.pi:

@@ -195,6 +195,22 @@ def test_pano_camera_info_declares_fisheye(tmp_path_factory, executable, pano_sc
         assert info["provenance"]["fit"]["max_error_px"] < 0.1
 
 
+@pytest.mark.parametrize("panorama_type", ["FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID"])
+def test_fisheye_conversion_exports_opencv(tmp_path_factory, executable, pano_scene_factory, panorama_type):
+    scene = pano_scene_factory(panorama_type, fisheye_lens=18.0)
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        info = client.camera_info()
+
+        assert info["camera_model"] == "OPENCV_FISHEYE"
+        assert info["fl_x"] > 0
+        assert info["provenance"]["source"] == panorama_type
+        assert info["provenance"]["blender_camera"]["fisheye_lens"] == 18.0
+        assert info["provenance"]["fit"]["max_error_px"] < 0.1
+
+
 def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
     tmpdir = tmp_path_factory.mktemp("camera-info")
     scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
