@@ -244,7 +244,12 @@ def _fit_opencv_fisheye_from_mapping(
     shift_x: float = 0.0,
     shift_y: float = 0.0,
 ) -> dict[str, float]:
-    """Fit OpenCV fisheye intrinsics to sampled Blender ``theta(r)`` pairs."""
+    """Fit OpenCV fisheye intrinsics to sampled Blender ``theta(r)`` pairs.
+
+    Panoramic lens shift is relative to the full image, not the effective-sensor
+    fit dimension: positive ``shift_x`` moves the principal point left, positive
+    ``shift_y`` moves it down.
+    """
     if not np.all(np.diff(theta) > 0):
         raise ValueError("Blender fisheye polynomial is not monotonic.")
     if theta[-1] > math.pi:

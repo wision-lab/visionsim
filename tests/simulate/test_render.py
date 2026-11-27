@@ -436,3 +436,43 @@ def test_render_without_thermal_outputs(tmp_path, executable):
     assert not (tmp_path / "thermal_radiance").exists()
     assert not (tmp_path / "previews" / "temperature").exists()
     assert not Path(f"{scene}.heatsim").exists()
+
+
+def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_scene_factory):
+    """Check shifted principal-point intrinsics against rendered fisheye points."""
+    scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", shift_x=0.1, shift_y=0.1)
+    tmpdir = tmp_path_factory.mktemp("pano-shift")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        client.move_keyframes(scale=1 / 5)
+        client.set_animation_range(10, 15)
+        client.set_resolution(50, 50)
+        client.include_frames()
+        client.include_points()
+        client.render_animation()
+
+    meta = Metadata.load(tmpdir / "points" / "transforms.db")
+    frame = meta.frames[0]
+    points = Dataset.load_data(tmpdir / "points" / frame.file_path)
+    pose = np.asarray(frame.transform_matrix)
+    camera_points = (points - pose[:3, 3]) @ pose[:3, :3]
+    camera_points *= np.array([1.0, -1.0, -1.0])
+
+    x, y, z = np.moveaxis(camera_points, -1, 0)
+    theta = np.arctan2(np.hypot(x, y), z)
+    phi = np.arctan2(y, x)
+    theta_d = theta * (1 + meta.k1 * theta**2 + meta.k2 * theta**4 + meta.k3 * theta**6 + meta.k4 * theta**8)
+    u = meta.fl_x * theta_d * np.cos(phi) + meta.cx
+    v = meta.fl_y * theta_d * np.sin(phi) + meta.cy
+
+    rows, cols = np.indices((meta.h, meta.w))
+    # Background points are zero with float noise; geometry lies at least ~0.1 from the origin.
+    foreground = np.linalg.norm(points, axis=-1) > 1e-2
+    valid = foreground & np.isfinite(u) & np.isfinite(v) & (z > 0) & (theta < np.pi / 2 - 0.05)
+    errors = np.concatenate([np.abs(u[valid] - cols[valid]), np.abs(v[valid] - rows[valid])])
+
+    assert meta.cx == pytest.approx(20.0)
+    assert meta.cy == pytest.approx(30.0)
+    assert valid.sum() > 100
+    assert np.percentile(errors, 99) < 1.0

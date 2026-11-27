@@ -183,6 +183,27 @@ def test_fit_opencv_fisheye_exact_equidistant():
     assert result["max_error_px"] == pytest.approx(0, abs=1e-9)
 
 
+def test_fit_opencv_fisheye_shift_maps_principal_point():
+    result = _fit_opencv_fisheye(
+        k0=0.0,
+        k1=-1 / 50,
+        k2=0.0,
+        k3=0.0,
+        k4=0.0,
+        fov=3.14,
+        sensor_width=36.0,
+        sensor_height=24.0,
+        sensor_fit="AUTO",
+        width=800,
+        height=400,
+        shift_x=0.1,
+        shift_y=-0.1,
+    )
+
+    assert result["cx"] == pytest.approx(320.0)
+    assert result["cy"] == pytest.approx(160.0)
+
+
 def test_fit_opencv_fisheye_polynomial():
     result = _fit_opencv_fisheye(
         k0=0.0,
