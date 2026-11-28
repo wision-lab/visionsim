@@ -6,7 +6,11 @@ from visionsim.simulate.blender import BlenderService
 
 
 class PanoSetupService(BlenderService):
-    """Test service that configures a panorama camera without a production setter."""
+    """Test-only hooks for generating panorama fixtures.
+
+    ``BlenderService`` has no production setters for camera type or render engine;
+    these configure the fixture before it is saved.
+    """
 
     def exposed_set_panorama(self, panorama_type: str, settings: dict[str, Any]) -> None:
         camera = self.camera.data
@@ -16,3 +20,7 @@ class PanoSetupService(BlenderService):
         for key, value in settings.items():
             target = camera if hasattr(camera, key) else camera.cycles
             setattr(target, key, value)
+
+    def exposed_set_engine(self, engine: str) -> None:
+        """Set the render engine for fixtures that exercise engine-specific behavior."""
+        self.scene.render.engine = engine

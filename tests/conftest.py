@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -124,7 +125,12 @@ def _load_cube_scene(client, tmpdir: Path) -> None:
 
 @pytest.fixture(scope="session")
 def pano_scene_factory(executable, tmp_path_factory):
-    def make(panorama_type: str, **settings: float) -> Path:
+    def make(
+        panorama_type: str,
+        *,
+        engine: str | None = None,
+        **settings: float,
+    ) -> Path:
         output = tmp_path_factory.mktemp("scenes") / f"cube_{panorama_type.lower()}.blend"
         settings = {
             "fisheye_fov": 3.14,
@@ -138,6 +144,8 @@ def pano_scene_factory(executable, tmp_path_factory):
         with BlenderClient.spawn(executable=executable, service=service, timeout=30) as client:
             client.initialize(SCENE.resolve(), output.parent.resolve())
             client.set_panorama(panorama_type, settings)
+            if engine is not None:
+                client.set_engine(engine)
             client.save_file(output)
         return output
 
@@ -180,6 +188,7 @@ def cube_dataset(tmp_path_factory, executable) -> Path:
     return tmpdir
 
 
+@functools.cache
 def _blender_version(executable: str | os.PathLike | None) -> tuple[int, int, int]:
     """Query the ``(major, minor, patch)`` version of the blender installation under test."""
     cmd = [str(executable)] if executable else ["blender"]

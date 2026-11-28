@@ -914,7 +914,6 @@ class BlenderService(rpyc.Service):
 
         # Set default render settings
         self.scene.render.use_persistent_data = True
-        self.scene.render.film_transparent = False
 
         # Warn if extra file output pipelines are found
         for n in getattr(self.tree, "nodes", []):
@@ -2339,6 +2338,18 @@ class BlenderService(rpyc.Service):
         self.scene.render.resolution_percentage = int(resolution_percentage)
 
     @require_initialized_service
+    def exposed_set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
+        """
+        self.scene.render.film_transparent = enabled
+
+    @require_initialized_service
     def exposed_use_motion_blur(self, enable: bool) -> None:
         """Enable/disable motion blur.
 
@@ -2571,8 +2582,23 @@ class BlenderService(rpyc.Service):
         """
         self.scene.frame_set(frame_number)
 
+    def _require_panorama_engine(self) -> None:
+        """Reject engines that cannot render panoramic cameras."""
+        engine = self.scene.render.engine.upper()
+        if engine == "CYCLES":
+            return
+        if engine in {"BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"}:
+            if bpy.app.version < (5, 3, 0):
+                raise RuntimeError(
+                    f"EEVEE panoramic rendering requires Blender 5.3 or newer, found "
+                    f"{'.'.join(map(str, bpy.app.version))} with engine '{engine}'. Use Cycles instead."
+                )
+            return
+        raise RuntimeError(f"Panoramic cameras require Cycles or EEVEE 5.3+, got engine '{engine}'.")
+
     def _fisheye_camera_info(self) -> dict[str, Any]:
         """Return intrinsics for a polynomial fisheye panorama camera."""
+        self._require_panorama_engine()
         camera = self.camera.data
 
         def pano_attr(name: str) -> Any:
@@ -3181,6 +3207,11 @@ class BlenderService(rpyc.Service):
         if bpy.app.version < (4, 2, 0):
             raise RuntimeError(
                 f"Playblast rendering requires Blender >= 4.2, found {'.'.join(map(str, bpy.app.version))}."
+            )
+        if self.camera.data.type == "PANO":
+            raise RuntimeError(
+                "Playblast uses Blender's OpenGL viewport renderer, which does not support "
+                "panoramic cameras. Render with Cycles or EEVEE 5.3+ instead."
             )
 
         frame_start = self.scene.frame_start if frame_start is None else frame_start

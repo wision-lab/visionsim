@@ -10,6 +10,7 @@ import numpy as np
 import OpenEXR
 import pytest
 
+from tests.conftest import _blender_version
 from visionsim.dataset import Dataset, Metadata
 from visionsim.simulate.blender import INDEX_PADDING, ITEMS_PER_SUBFOLDER, BlenderClient, BlenderClients
 from visionsim.simulate.config import ThermalConfig
@@ -476,3 +477,77 @@ def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_
     assert meta.cy == pytest.approx(30.0)
     assert valid.sum() > 100
     assert np.percentile(errors, 99) < 1.0
+
+
+def _eevee_engine(version: tuple[int, int, int]) -> str:
+    return "BLENDER_EEVEE_NEXT" if (4, 2, 0) <= version < (5, 0, 0) else "BLENDER_EEVEE"
+
+
+def test_pano_camera_info_rejects_eevee_before_5_3(tmp_path_factory, executable, pano_scene_factory):
+    version = _blender_version(executable)
+    if version >= (5, 3, 0):
+        pytest.skip("EEVEE panoramic rendering is supported on this Blender version")
+    scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", engine=_eevee_engine(version))
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        with pytest.raises(RuntimeError, match="EEVEE panoramic rendering requires Blender 5.3"):
+            client.camera_info()
+
+
+def test_pano_camera_info_rejects_other_engines(tmp_path_factory, executable, pano_scene_factory):
+    scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", engine="BLENDER_WORKBENCH")
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        with pytest.raises(RuntimeError, match="Cycles or EEVEE 5.3"):
+            client.camera_info()
+
+
+def test_pano_playblast_rejected(tmp_path_factory, executable, pano_scene):
+    if _blender_version(executable) < (4, 2, 0):
+        pytest.skip("playblast requires Blender >= 4.2")
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(pano_scene.resolve(), tmpdir.resolve())
+        with pytest.raises(RuntimeError, match="OpenGL viewport renderer"):
+            client.render_playblast()
+
+
+def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, pano_scene_factory):
+    if _blender_version(executable) < (5, 3, 0):
+        pytest.skip("EEVEE panoramic rendering requires Blender 5.3")
+
+    masks = {}
+    for engine in ("CYCLES", "BLENDER_EEVEE"):
+        scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", engine=engine)
+        tmpdir = tmp_path_factory.mktemp(f"pano-{engine.lower()}")
+
+        with BlenderClient.spawn(executable=executable, timeout=30) as client:
+            client.initialize(scene.resolve(), tmpdir.resolve())
+            client.set_film_transparent(True)
+            client.set_resolution(64, 64)
+            client.include_frames(color_mode="RGBA")
+            client.render_frame(10, allow_skips=False)
+
+        frame = next((tmpdir / "frames").glob("**/*.png"))
+        masks[engine] = imageio.v3.imread(frame)[..., 3] > 127
+
+    cycles, eevee = masks["CYCLES"], masks["BLENDER_EEVEE"]
+    # Transparent film must leave a background, otherwise alpha is opaque everywhere
+    # and the projection comparison is vacuous.
+    assert 0 < cycles.mean() < 1
+    assert 0 < eevee.mean() < 1
+
+    intersection = np.logical_and(cycles, eevee).sum()
+    union = np.logical_or(cycles, eevee).sum()
+    assert intersection / union > 0.98
+
+    centroids = []
+    for mask in (cycles, eevee):
+        rows, cols = np.nonzero(mask)
+        centroids.append((cols.mean(), rows.mean()))
+    assert np.linalg.norm(np.subtract(*centroids)) < 0.5
