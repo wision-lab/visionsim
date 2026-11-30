@@ -2591,7 +2591,11 @@ class BlenderService(rpyc.Service):
         """Return the active camera type and, for panoramas, its projection type."""
         if self.camera.data.type != "PANO":
             return self.camera.data.type, None
-        target = self.camera.data if hasattr(self.camera.data, "panorama_type") else self.camera.data.cycles
+        target = (
+            self.camera.data
+            if hasattr(self.camera.data, "panorama_type")
+            else getattr(self.camera.data, "cycles", None)
+        )
         return "PANO", getattr(target, "panorama_type", None)
 
     def _require_camera_type_constant(self) -> None:
@@ -2963,6 +2967,9 @@ class BlenderService(rpyc.Service):
                 Applies to every selected output; the render is skipped only when all of them exist. Defaults to True.
             dry_run (bool, optional): if true, nothing will be rendered at all. Defaults to False.
         """
+        if self.camera.data.type == "PANO":
+            self._require_panorama_engine()
+
         folder_index = f"{self.scene.frame_current // ITEMS_PER_SUBFOLDER:04}"
         frame_index = f"{self.scene.frame_current % ITEMS_PER_SUBFOLDER:0{INDEX_PADDING}}"
         paths = {}
