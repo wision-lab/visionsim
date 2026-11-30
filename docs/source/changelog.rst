@@ -13,11 +13,28 @@ Added
 
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
+- Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
+  ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
+- Camera metadata now stores Blender camera settings and fit provenance, including
+  per-frame intrinsic changes.
+
+Changed
+^^^^^^^
+
+- Camera metadata now declares ``camera_model="OPENCV"`` for perspective cameras and
+  ``"OPENCV_FISHEYE"`` for panorama cameras.
+- Panorama cameras require Cycles, or EEVEE on Blender 5.3+. Playblast rejects panoramas.
 
 Fixed
 ^^^^^
 
-- Perspective camera metadata now declares ``camera_model="OPENCV"``.
+- Perspective camera metadata: focal lengths now use the sensor-fit axis instead of
+  applying the fit-axis field of view to both axes, and ``cx``/``cy`` use the correct
+  shift sign and fit dimension. This changes metadata for non-square sensors, resolution
+  percentages below 100%, non-square pixels and nonzero lens shift. Re-render datasets
+  whose consumers rely on those intrinsics; rendered images are unchanged.
+- Depth-to-points now rejects fisheye camera metadata instead of treating pano range as
+  perspective Z depth. Use the world-space ``points`` output for fisheye datasets.
 
 [0.2.0]
 -------
