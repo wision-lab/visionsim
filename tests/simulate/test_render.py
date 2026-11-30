@@ -11,6 +11,7 @@ import OpenEXR
 import pytest
 
 from tests.conftest import _blender_version
+from tests.simulate.pano_setup_service import SERVICE_PATH
 from visionsim.dataset import Dataset, Metadata
 from visionsim.simulate.blender import INDEX_PADDING, ITEMS_PER_SUBFOLDER, BlenderClient, BlenderClients
 from visionsim.simulate.config import ThermalConfig
@@ -551,3 +552,35 @@ def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, p
         rows, cols = np.nonzero(mask)
         centroids.append((cols.mean(), rows.mean()))
     assert np.linalg.norm(np.subtract(*centroids)) < 0.5
+
+
+def test_camera_projection_change_rejected(tmp_path_factory, executable, pano_scene):
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
+        client.initialize(pano_scene.resolve(), tmpdir.resolve())
+        assert client.camera_info()["type"] == "PANO"
+
+        client.set_camera_type("PERSP")
+        with pytest.raises(RuntimeError, match="must remain constant"):
+            client.camera_info()
+
+        client.set_camera_type("PANO")
+        client.set_panorama("FISHEYE_EQUIDISTANT", {})
+        with pytest.raises(RuntimeError, match="must remain constant"):
+            client.camera_info()
+
+
+def test_animated_lens_is_allowed(tmp_path_factory, executable, lens_animated_scene):
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(lens_animated_scene.resolve(), tmpdir.resolve())
+        client.set_current_frame(10)
+        first = client.camera_info()
+        client.set_current_frame(15)
+        second = client.camera_info()
+
+        assert first["fl_x"] == pytest.approx(50 * first["w"] / first["sensor_width"])
+        assert second["fl_x"] == pytest.approx(100 * second["w"] / second["sensor_width"])
+        assert second["fl_x"] > first["fl_x"]

@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from tests.simulate.pano_setup_service import SERVICE_PATH
 from visionsim.simulate import install_dependencies
 from visionsim.simulate.blender import BlenderClient
 
@@ -140,8 +141,7 @@ def pano_scene_factory(executable, tmp_path_factory):
             "fisheye_polynomial_k3": 0.0,
             "fisheye_polynomial_k4": 0.0,
         } | settings
-        service = f"{Path(__file__).parent / 'simulate' / 'pano_setup_service.py'}:PanoSetupService"
-        with BlenderClient.spawn(executable=executable, service=service, timeout=30) as client:
+        with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
             client.initialize(SCENE.resolve(), output.parent.resolve())
             client.set_panorama(panorama_type, settings)
             if engine is not None:
@@ -155,6 +155,16 @@ def pano_scene_factory(executable, tmp_path_factory):
 @pytest.fixture(scope="session")
 def pano_scene(pano_scene_factory) -> Path:
     return pano_scene_factory("FISHEYE_LENS_POLYNOMIAL")
+
+
+@pytest.fixture(scope="session")
+def lens_animated_scene(executable, tmp_path_factory) -> Path:
+    output = tmp_path_factory.mktemp("scenes") / "cube_lens_animation.blend"
+    with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
+        client.initialize(SCENE.resolve(), output.parent.resolve())
+        client.animate_lens([50.0, 100.0], [10, 15])
+        client.save_file(output)
+    return output
 
 
 @pytest.fixture(scope="session")

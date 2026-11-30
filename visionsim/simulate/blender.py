@@ -570,6 +570,7 @@ class BlenderService(rpyc.Service):
         self._pano_conversion_warned: bool = False
         self._outputs: dict[str, Any] = {}
         self._camera: bpy.types.Camera | None = None
+        self._expected_camera_type: tuple[str, str | None] | None = None
         self._thermal_radiance: dict[str, Any] | None = None
         self._thermal_assignment: Any | None = None
         self._loaded_persistent_data: bool | None = None
@@ -625,6 +626,7 @@ class BlenderService(rpyc.Service):
         self._pano_conversion_warned = False
         self._outputs = {}
         self._camera = None
+        self._expected_camera_type = None
         self._thermal_radiance = None
         self._thermal_assignment = None
         self._loaded_persistent_data = None
@@ -922,6 +924,9 @@ class BlenderService(rpyc.Service):
 
         # Catalogue any animations that are already disabled, otherwise
         self._disabled_fcurves: set[bpy.types.Action] = {fcurve for fcurve in self.exposed_iter_fcurves() if fcurve.mute}
+
+        if any(obj.type == "CAMERA" for obj in self.scene.objects):
+            self._expected_camera_type = self._camera_type_signature()
 
     @require_initialized_service
     def exposed_iter_fcurves(self, actions: list[bpy.types.Action] | None = None) -> Iterator[bpy.types.FCurve]:
@@ -2582,6 +2587,24 @@ class BlenderService(rpyc.Service):
         """
         self.scene.frame_set(frame_number)
 
+    def _camera_type_signature(self) -> tuple[str, str | None]:
+        """Return the active camera type and, for panoramas, its projection type."""
+        if self.camera.data.type != "PANO":
+            return self.camera.data.type, None
+        target = self.camera.data if hasattr(self.camera.data, "panorama_type") else self.camera.data.cycles
+        return "PANO", getattr(target, "panorama_type", None)
+
+    def _require_camera_type_constant(self) -> None:
+        """Reject changes to the camera type or panorama projection mid-render."""
+        signature = self._camera_type_signature()
+        if self._expected_camera_type is None:
+            self._expected_camera_type = signature
+        elif signature != self._expected_camera_type:
+            raise RuntimeError(
+                "Camera type and panorama type must remain constant; expected "
+                f"{self._expected_camera_type}, got {signature} at frame {self.scene.frame_current}."
+            )
+
     def _require_panorama_engine(self) -> None:
         """Reject engines that cannot render panoramic cameras."""
         engine = self.scene.render.engine.upper()
@@ -2756,6 +2779,7 @@ class BlenderService(rpyc.Service):
         Returns:
             dict[str, Any]: dictionary containing camera parameters.
         """
+        self._require_camera_type_constant()
         if self.camera.data.type == "PANO":
             return self._fisheye_camera_info()
         if self.camera.data.type != "PERSP":
