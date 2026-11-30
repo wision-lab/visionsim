@@ -223,6 +223,11 @@ def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):
 
         assert info["type"] == "PERSP"
         assert info["camera_model"] == "OPENCV"
+        assert info["fl_x"] == pytest.approx(512 * 50 / 36)
+        assert info["fl_y"] == pytest.approx(512 * 50 / 36)
+        assert info["cx"] == pytest.approx(256)
+        assert info["cy"] == pytest.approx(256)
+        assert not any(key in info for key in ("k1", "k2", "k3", "k4"))
 
 
 def test_transforms_schema(cube_dataset):
@@ -584,3 +589,63 @@ def test_animated_lens_is_allowed(tmp_path_factory, executable, lens_animated_sc
         assert first["fl_x"] == pytest.approx(50 * first["w"] / first["sensor_width"])
         assert second["fl_x"] == pytest.approx(100 * second["w"] / second["sensor_width"])
         assert second["fl_x"] > first["fl_x"]
+
+
+def test_pano_dataset_outputs(tmp_path_factory, executable, pano_scene):
+    tmpdir = tmp_path_factory.mktemp("pano-dataset")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(pano_scene.resolve(), tmpdir.resolve())
+        client.set_resolution(50, 50)
+        client.include_frames()
+        client.include_depths(preview=False)
+        client.include_flows(preview=False)
+        client.include_points(preview=False)
+        client.render_frame(10, allow_skips=False)
+
+    for subdir in ("frames", "depths", "flows", "points"):
+        meta = Metadata.load(tmpdir / subdir / "transforms.db")
+        assert meta.camera_model == "OPENCV_FISHEYE"
+        assert len(meta.frames) == 1
+        assert (tmpdir / subdir / meta.frames[0].file_path).exists()
+
+
+def test_pano_camera_info_rejects_unsupported_projection(
+    tmp_path_factory, executable, pano_scene_factory
+):
+    scene = pano_scene_factory("EQUIRECTANGULAR", engine="CYCLES")
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        with pytest.raises(RuntimeError, match="Unsupported panorama type"):
+            client.camera_info()
+
+
+@pytest.mark.parametrize("camera_type", ["ORTHO", "CUSTOM"])
+def test_camera_info_rejects_unsupported_camera_types(
+    tmp_path_factory, executable, camera_type
+):
+    scene = tmp_path_factory.mktemp("scenes") / f"cube_{camera_type.lower()}.blend"
+    cube = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+    with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
+        client.initialize(cube.resolve(), scene.parent.resolve())
+        client.set_camera_type(camera_type)
+        client.save_file(scene)
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), scene.parent.resolve())
+        with pytest.raises(RuntimeError, match="Only perspective cameras"):
+            client.camera_info()
+
+
+def test_fisheye_conversion_warns_once(tmp_path_factory, executable, pano_scene_factory, caplog):
+    scene = pano_scene_factory("FISHEYE_EQUIDISTANT", fisheye_lens=18.0)
+    tmpdir = tmp_path_factory.mktemp("camera-info")
+
+    with caplog.at_level("WARNING"), BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        client.camera_info()
+        client.camera_info()
+
+    assert sum("Converting FISHEYE_EQUIDISTANT" in record.message for record in caplog.records) == 1
