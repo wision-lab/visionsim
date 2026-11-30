@@ -178,24 +178,26 @@ def test_perspective_points_reproject_to_source_pixels(cube_dataset):
         v = fl_y * camera_points[..., 1] / camera_points[..., 2] + cy
 
         rows, cols = np.indices((h, w))
-        errors.extend(np.abs(u[valid] - cols[valid]))
-        errors.extend(np.abs(v[valid] - rows[valid]))
+        errors.extend(np.abs(u[valid] - (cols[valid] + 0.5)))
+        errors.extend(np.abs(v[valid] - (rows[valid] + 0.5)))
 
     assert errors
-    assert np.percentile(errors, 99) < 1.0
+    assert np.percentile(errors, 99) < 0.5
 
 
-def test_pano_camera_info_declares_fisheye(tmp_path_factory, executable, pano_scene):
+def test_pano_camera_info_declares_fisheye(tmp_path_factory, executable, pano_scene_factory):
+    # A quartic term makes the fit error nontrivial; a k1-only lens is fit exactly.
+    scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", fisheye_polynomial_k4=1e-7)
     tmpdir = tmp_path_factory.mktemp("camera-info")
 
     with BlenderClient.spawn(executable=executable, timeout=30) as client:
-        client.initialize(pano_scene.resolve(), tmpdir.resolve())
+        client.initialize(scene.resolve(), tmpdir.resolve())
         info = client.camera_info()
 
         assert info["type"] == "PANO"
         assert info["camera_model"] == "OPENCV_FISHEYE"
         assert info["fl_x"] > 0
-        assert info["provenance"]["fit"]["max_error_px"] < 0.1
+        assert 0 < info["provenance"]["fit"]["max_error_px"] < 0.1
 
 
 @pytest.mark.parametrize("panorama_type", ["FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID"])
@@ -446,7 +448,8 @@ def test_render_without_thermal_outputs(tmp_path, executable):
     assert not Path(f"{scene}.heatsim").exists()
 
 
-def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_scene_factory):
+@pytest.mark.parametrize(("width", "height"), [(50, 50), (50, 100)])
+def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_scene_factory, width, height):
     """Check shifted principal-point intrinsics against rendered fisheye points."""
     scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", shift_x=0.1, shift_y=0.1)
     tmpdir = tmp_path_factory.mktemp("pano-shift")
@@ -455,7 +458,7 @@ def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_
         client.initialize(scene.resolve(), tmpdir.resolve())
         client.move_keyframes(scale=1 / 5)
         client.set_animation_range(10, 15)
-        client.set_resolution(50, 50)
+        client.set_resolution(height, width)
         client.include_frames()
         client.include_points()
         client.render_animation()
@@ -478,12 +481,15 @@ def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_
     # Background points are zero with float noise; geometry lies at least ~0.1 from the origin.
     foreground = np.linalg.norm(points, axis=-1) > 1e-2
     valid = foreground & np.isfinite(u) & np.isfinite(v) & (z > 0) & (theta < np.pi / 2 - 0.05)
-    errors = np.concatenate([np.abs(u[valid] - cols[valid]), np.abs(v[valid] - rows[valid])])
+    errors = np.concatenate(
+        [np.abs(u[valid] - (cols[valid] + 0.5)), np.abs(v[valid] - (rows[valid] + 0.5))]
+    )
 
-    assert meta.cx == pytest.approx(20.0)
-    assert meta.cy == pytest.approx(30.0)
+    assert (meta.w, meta.h) == (width, height)
+    assert meta.cx == pytest.approx((0.5 - 0.1) * width)
+    assert meta.cy == pytest.approx((0.5 + 0.1) * height)
     assert valid.sum() > 100
-    assert np.percentile(errors, 99) < 1.0
+    assert np.percentile(errors, 99) < 0.5
 
 
 def _eevee_engine(version: tuple[int, int, int]) -> str:
