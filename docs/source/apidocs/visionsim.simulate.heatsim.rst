@@ -4,14 +4,6 @@ visionsim.simulate.heatsim package
 Submodules
 ----------
 
-visionsim.simulate.heatsim.transient module
--------------------------------------------
-
-.. automodule:: visionsim.simulate.heatsim.transient
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 visionsim.simulate.heatsim.adapter module
 -----------------------------------------
 
@@ -112,6 +104,14 @@ visionsim.simulate.heatsim.thermal\_shader module
 -------------------------------------------------
 
 .. automodule:: visionsim.simulate.heatsim.thermal_shader
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
+visionsim.simulate.heatsim.transient module
+-------------------------------------------
+
+.. automodule:: visionsim.simulate.heatsim.transient
    :members:
    :show-inheritance:
    :undoc-members:

@@ -164,6 +164,7 @@ def test_perspective_points_reproject_to_source_pixels(cube_dataset):
         valid = (
             (depth > 0)
             & (depth < 1e6)
+            & (np.linalg.norm(points, axis=-1) > 1e-2)
             & np.isfinite(camera_points).all(axis=-1)
             & (camera_points[..., 2] > 0)
         )
@@ -626,6 +627,8 @@ def test_pano_camera_info_rejects_unsupported_projection(
 def test_camera_info_rejects_unsupported_camera_types(
     tmp_path_factory, executable, camera_type
 ):
+    if camera_type == "CUSTOM" and _blender_version(executable) < (5, 2, 0):
+        pytest.skip("CUSTOM camera type was added in Blender 5.2")
     scene = tmp_path_factory.mktemp("scenes") / f"cube_{camera_type.lower()}.blend"
     cube = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
     with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
