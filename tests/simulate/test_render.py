@@ -544,7 +544,7 @@ def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, p
         with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
             client.initialize(scene.resolve(), tmpdir.resolve())
             client.set_film_transparent(True)
-            client.set_resolution(96, 96)
+            client.set_resolution(192, 192)
             client.rotate_camera(40)
             client.include_frames(color_mode="RGBA")
             client.render_frame(10, allow_skips=False)
@@ -560,7 +560,7 @@ def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, p
 
     intersection = np.logical_and(cycles, eevee).sum()
     union = np.logical_or(cycles, eevee).sum()
-    assert intersection / union > 0.97
+    assert intersection / union > 0.98
 
     centroids = []
     for mask in (cycles, eevee):
