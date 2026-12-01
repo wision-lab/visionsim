@@ -481,9 +481,7 @@ def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_
     # Background points are zero with float noise; geometry lies at least ~0.1 from the origin.
     foreground = np.linalg.norm(points, axis=-1) > 1e-2
     valid = foreground & np.isfinite(u) & np.isfinite(v) & (z > 0) & (theta < np.pi / 2 - 0.05)
-    errors = np.concatenate(
-        [np.abs(u[valid] - (cols[valid] + 0.5)), np.abs(v[valid] - (rows[valid] + 0.5))]
-    )
+    errors = np.concatenate([np.abs(u[valid] - (cols[valid] + 0.5)), np.abs(v[valid] - (rows[valid] + 0.5))])
 
     assert (meta.w, meta.h) == (width, height)
     assert meta.cx == pytest.approx((0.5 - 0.1) * width)
@@ -622,9 +620,7 @@ def test_pano_dataset_outputs(tmp_path_factory, executable, pano_scene):
         assert (tmpdir / subdir / meta.frames[0].file_path).exists()
 
 
-def test_pano_camera_info_rejects_unsupported_projection(
-    tmp_path_factory, executable, pano_scene_factory
-):
+def test_pano_camera_info_rejects_unsupported_projection(tmp_path_factory, executable, pano_scene_factory):
     scene = pano_scene_factory("EQUIRECTANGULAR", engine="CYCLES")
     tmpdir = tmp_path_factory.mktemp("camera-info")
 
@@ -635,9 +631,7 @@ def test_pano_camera_info_rejects_unsupported_projection(
 
 
 @pytest.mark.parametrize("camera_type", ["ORTHO", "CUSTOM"])
-def test_camera_info_rejects_unsupported_camera_types(
-    tmp_path_factory, executable, camera_type
-):
+def test_camera_info_rejects_unsupported_camera_types(tmp_path_factory, executable, camera_type):
     if camera_type == "CUSTOM" and _blender_version(executable) < (5, 2, 0):
         pytest.skip("CUSTOM camera type was added in Blender 5.2")
     scene = tmp_path_factory.mktemp("scenes") / f"cube_{camera_type.lower()}.blend"

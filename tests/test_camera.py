@@ -64,9 +64,7 @@ def test_perspective_intrinsics_scales_with_resolution_percentage():
         (400, 800, "AUTO", 0.1, 0.1, 120, 480, 800),
     ],
 )
-def test_perspective_intrinsics_shift(
-    width, height, sensor_fit, shift_x, shift_y, expected_cx, expected_cy, fit_res
-):
+def test_perspective_intrinsics_shift(width, height, sensor_fit, shift_x, shift_y, expected_cx, expected_cy, fit_res):
     info = perspective_intrinsics(
         lens=50,
         sensor_width=36,
@@ -268,8 +266,7 @@ def test_fit_opencv_fisheye_matches_blender_projection(sensor_fit, width, height
         if theta > fov / 2:
             continue
         theta_d = theta * (
-            1 + result["k1"] * theta**2 + result["k2"] * theta**4
-            + result["k3"] * theta**6 + result["k4"] * theta**8
+            1 + result["k1"] * theta**2 + result["k2"] * theta**4 + result["k3"] * theta**6 + result["k4"] * theta**8
         )
         for phi in np.linspace(0.0, 2 * math.pi, 8, endpoint=False):
             blender_u = result["cx"] + radius * math.cos(phi) * width / eff_w
@@ -387,15 +384,17 @@ def test_fit_blender_fisheye_matches_opencv_mapping():
     errors = []
     for theta in np.linspace(0.0, fov / 2, 64):
         theta_d = theta * (
-            1 + forward["k1"] * theta**2 + forward["k2"] * theta**4
-            + forward["k3"] * theta**6 + forward["k4"] * theta**8
+            1 + forward["k1"] * theta**2 + forward["k2"] * theta**4 + forward["k3"] * theta**6 + forward["k4"] * theta**8
         )
         radius = forward["focal_scale"] * theta_d
         if radius > sensor_radius:
             continue
         theta_blender = -(
-            reverse["k0"] + reverse["k1"] * radius + reverse["k2"] * radius**2
-            + reverse["k3"] * radius**3 + reverse["k4"] * radius**4
+            reverse["k0"]
+            + reverse["k1"] * radius
+            + reverse["k2"] * radius**2
+            + reverse["k3"] * radius**3
+            + reverse["k4"] * radius**4
         )
         errors.append(abs(theta_blender - theta) * forward["fl_x"])
 

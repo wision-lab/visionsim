@@ -133,9 +133,7 @@ class _Metadata:
             if not missing:
                 return
 
-            logger.warning(
-                f"{self.path}: adding missing camera columns ({', '.join(field.name for field in missing)})."
-            )
+            logger.warning(f"{self.path}: adding missing camera columns ({', '.join(field.name for field in missing)}).")
             migrator = SqliteMigrator(db)
             with db.atomic():
                 for field in missing:

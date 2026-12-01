@@ -311,8 +311,7 @@ def to_pointcloud(
         models = {camera.camera_model for camera in ds_depths.cameras or []}
         if models - {None, "OPENCV"}:
             raise ValueError(
-                "Depth-to-point conversion assumes a pinhole camera; "
-                "use the `points` dataset for fisheye cameras."
+                "Depth-to-point conversion assumes a pinhole camera; use the `points` dataset for fisheye cameras."
             )
 
     _log.info(f"Generating point cloud from {num_frames} frames (p={p})...")

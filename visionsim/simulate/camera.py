@@ -344,9 +344,7 @@ def _fit_blender_fisheye(
     focal_scale_x = fl_x * eff_w / width
     focal_scale_y = fl_y * eff_h / height
     if not math.isclose(focal_scale_x, focal_scale_y, rel_tol=1e-6):
-        raise ValueError(
-            f"Focal lengths imply different sensor focal scales: {focal_scale_x} vs {focal_scale_y}."
-        )
+        raise ValueError(f"Focal lengths imply different sensor focal scales: {focal_scale_x} vs {focal_scale_y}.")
     focal_scale = (focal_scale_x + focal_scale_y) / 2
 
     theta = np.linspace(0.0, fov / 2, 1024)
@@ -366,9 +364,7 @@ def _fit_blender_fisheye(
     powers = np.stack([np.ones_like(radius), radius, radius**2, radius**3, radius**4], axis=1)
     coefficients, *_ = np.linalg.lstsq(powers, theta, rcond=None)
     theta_fit = powers @ coefficients
-    theta_fit_d = theta_fit * (
-        1 + k1 * theta_fit**2 + k2 * theta_fit**4 + k3 * theta_fit**6 + k4 * theta_fit**8
-    )
+    theta_fit_d = theta_fit * (1 + k1 * theta_fit**2 + k2 * theta_fit**4 + k3 * theta_fit**6 + k4 * theta_fit**8)
     max_error_px = float(np.max(np.abs(fl_x * theta_fit_d - pixel_radius)))
 
     k0, k1_out, k2_out, k3_out, k4_out = (float(-value) for value in coefficients)
