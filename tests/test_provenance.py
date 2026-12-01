@@ -34,6 +34,14 @@ def test_provenance_camera_is_hashable():
     assert hash(first) == hash(second)
 
 
+def test_camera_hash_ignores_extra_order():
+    first = Camera(camera_model="OPENCV", shift_x=0.1, shift_y=0.2)
+    second = Camera(camera_model="OPENCV", shift_y=0.2, shift_x=0.1)
+
+    assert first == second
+    assert hash(first) == hash(second)
+
+
 def test_per_frame_provenance_roundtrips():
     base_frame = {
         "file_path": "a.png",

@@ -40,6 +40,7 @@ projection are recorded under ``provenance`` on the camera entry.
 
 Lens shift is folded into ``cx``/``cy``. For panorama cameras the shift is relative to
 the full image; for perspective cameras it follows Blender's sensor-fit dimension.
+The exported ``shift_x``/``shift_y`` are pixel offsets for both camera models.
 
 Engine Support
 --------------

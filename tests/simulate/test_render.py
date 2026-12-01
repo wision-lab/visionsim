@@ -488,6 +488,8 @@ def test_fisheye_points_reproject_with_shift(tmp_path_factory, executable, pano_
     assert (meta.w, meta.h) == (width, height)
     assert meta.cx == pytest.approx((0.5 - 0.1) * width)
     assert meta.cy == pytest.approx((0.5 + 0.1) * height)
+    assert meta.shift_x == pytest.approx(0.1 * width)
+    assert meta.shift_y == pytest.approx(0.1 * height)
     assert valid.sum() > 100
     assert np.percentile(errors, 99) < 0.5
 

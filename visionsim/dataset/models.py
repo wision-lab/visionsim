@@ -62,7 +62,7 @@ class Camera(BaseModel):
 
     def __hash__(self) -> int:
         """Hash the camera fields that define camera identity, excluding provenance."""
-        return hash(tuple((key, value) for key, value in self if key != "provenance"))
+        return hash(tuple(sorted((key, value) for key, value in self if key != "provenance")))
 
 
 class Data(BaseModel):
