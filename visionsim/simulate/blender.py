@@ -2801,6 +2801,67 @@ class BlenderService(rpyc.Service):
         if step is not None:
             self.scene.frame_step = step
 
+    def _frame_indices(self, frame: int) -> tuple[str, str]:
+        """Return the subfolder and filename stem for a frame."""
+        return (
+            f"{frame // ITEMS_PER_SUBFOLDER:04}",
+            f"{frame % ITEMS_PER_SUBFOLDER:0{INDEX_PADDING}}",
+        )
+
+    def _warn_if_no_outputs(self) -> None:
+        if not self._outputs and not self._warned_no_outputs:
+            self.log.warning(
+                "No outputs are selected, so nothing will be rendered. "
+                "Consider including different types of ground truth annotations using "
+                "the `include_X` methods (eg: `include_frames`) or equivalently using "
+                "`--config.include-frames` if using the CLI."
+            )
+            self._warned_no_outputs = True
+
+    def _frame_output_paths(self, frame: int) -> dict[str, Path]:
+        """Return the expected output path for every registered output at ``frame``."""
+        folder_index, frame_index = self._frame_indices(frame)
+        paths = {}
+        for subpath, (node, slot, *_) in self._outputs.items():
+            if subpath == "composites":
+                path = (self.root_path / subpath / folder_index / frame_index).with_suffix(
+                    self.scene.render.file_extension
+                )
+            else:
+                path = self.root_path / subpath / folder_index / f"{frame_index}{Path(slot.name).suffix}"
+            paths[subpath] = path
+        return paths
+
+    def _set_output_locations(self, frame: int) -> dict[str, Path]:
+        """Point outputs at ``frame`` and return the expected paths."""
+        folder_index, frame_index = self._frame_indices(frame)
+
+        for subpath, (node, slot, *_) in self._outputs.items():
+            if subpath == "composites":
+                target = self.root_path / subpath / folder_index
+                self.scene.render.filepath = str(target / frame_index)
+            else:
+                target = self.root_path / subpath / folder_index
+                if bpy.app.version >= (5, 0, 0):
+                    node.directory = str(target)
+                else:
+                    node.base_path = str(target)
+                slot.name = f"{frame_index}{Path(slot.name).suffix}"
+
+        paths = self._frame_output_paths(frame)
+        for path in paths.values():
+            path.parent.mkdir(parents=True, exist_ok=True)
+        return paths
+
+    def _save_frame_metadata(self, frame: int) -> None:
+        paths = self._frame_output_paths(frame)
+        self._save_metadata(
+            paths={k: p.relative_to(self.root_path / k) for k, p in paths.items()},
+            transform_matrix=self.exposed_camera_extrinsics().tolist(),
+            camera_info=self.exposed_camera_info(),
+            index=frame,
+        )
+
     @require_initialized_service
     def exposed_render_current_frame(self, allow_skips=True, dry_run=False) -> None:
         """Generates a single frame in Blender at the current camera location,
@@ -2815,33 +2876,10 @@ class BlenderService(rpyc.Service):
                 Applies to every selected output; the render is skipped only when all of them exist. Defaults to True.
             dry_run (bool, optional): if true, nothing will be rendered at all. Defaults to False.
         """
-        folder_index = f"{self.scene.frame_current // ITEMS_PER_SUBFOLDER:04}"
-        frame_index = f"{self.scene.frame_current % ITEMS_PER_SUBFOLDER:0{INDEX_PADDING}}"
-        paths = {}
-
-        if not self._outputs and not self._warned_no_outputs:
-            self.log.warning(
-                "No outputs are selected, so nothing will be rendered. "
-                "Consider including different types of ground truth annotations using "
-                "the `include_X` methods (eg: `include_frames`) or equivalently using "
-                "`--config.include-frames` if using the CLI."
-            )
-            self._warned_no_outputs = True
-
-        for subpath, (node, slot, *_) in self._outputs.items():
-            if subpath == "composites":
-                self.scene.render.filepath = str(self.root_path / subpath / folder_index / frame_index)
-                paths[subpath] = Path(self.scene.render.filepath).with_suffix(self.scene.render.file_extension)
-            else:
-                if bpy.app.version >= (5, 0, 0):
-                    node.directory = str(self.root_path / subpath / folder_index)
-                else:
-                    node.base_path = str(self.root_path / subpath / folder_index)
-                slot.name = str(Path(slot.name).with_stem(frame_index).name)
-                paths[subpath] = self.root_path / subpath / folder_index / slot.name
-
-        for path in paths.values():
-            path.parent.mkdir(parents=True, exist_ok=True)
+        frame = self.scene.frame_current
+        folder_index, frame_index = self._frame_indices(frame)
+        self._warn_if_no_outputs()
+        paths = self._set_output_locations(frame)
 
         if not dry_run:  # noqa: SIM102
             # Render frame(s), skip the render iff all files exist and `allow_skips`
@@ -2919,12 +2957,7 @@ class BlenderService(rpyc.Service):
                     path.with_stem(f"{self.scene.frame_current:04}").rename(path)
 
         # Update databases with frame paths and camera info
-        self._save_metadata(
-            paths={k: p.relative_to(self.root_path / k) for k, p in paths.items()},
-            transform_matrix=self.exposed_camera_extrinsics().tolist(),
-            camera_info=self.exposed_camera_info(),
-            index=self.scene.frame_current,
-        )
+        self._save_frame_metadata(frame)
 
     @require_initialized_service
     def exposed_render_frame(self, frame_number: int, allow_skips=True, dry_run=False) -> None:
