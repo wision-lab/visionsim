@@ -13,6 +13,16 @@ Added
 
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
+- EEVEE Next support via ``--config.engine EEVEE``, including frames, depth, normal, flow,
+  point maps, diffuse/specular light passes, and thermal rendering after the Cycles bake.
+  Segmentation and material maps remain Cycles-only.
+- Warnings when EEVEE falls back to a software renderer or Cycles falls back to CPU.
+
+Changed
+^^^^^^^
+
+- Cycles settings moved under ``config.cycles``: ``device_type``, ``adaptive_threshold``,
+  ``max_samples``, and ``use_denoising``. CLI flags become ``--config.cycles.*``.
 
 [0.2.0]
 -------

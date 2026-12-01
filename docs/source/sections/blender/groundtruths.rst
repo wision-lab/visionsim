@@ -20,8 +20,15 @@ Many types of ground truth annotations can be generated, some during the main re
    The compositor nodes shown here might not match those that VisionSIM generates as these might depend on the Blender version you are using. To see what nodes are actually being used, consider :meth:`saving the blend file <visionsim.simulate.blender.BlenderService.exposed_save_file>` and inspecting it manually. 
 
 .. warning::
-    
-   Not all ground truth annotations are always available. Notably, while they are all compatible with CYCLES, they are not guaranteed to work with other rendering engines.
+
+   All outputs are available with CYCLES. EEVEE Next requires Blender 4.2 or newer and
+   supports frames, depths, normals, flows, points, and diffuse/specular light passes.
+   EEVEE does not provide segmentation or material index passes; explicit requests fail and
+   ``include_all`` skips them. It also has no indirect or transmission passes, and denoising
+   is Cycles-only.
+
+   Select the engine with ``--config.engine CYCLES`` or ``--config.engine EEVEE``. The
+   default inherits the blend file.
 
 |
 
@@ -91,6 +98,8 @@ Segmentation Maps
 
 To generate segmentation maps, the compositor nodes shown above are added. The object index pass is enabled, which is directly saved as an EXR, or optionally colorized using the ``ColorizeIndices`` node in the graph above, which assigns a unique color to each object index. Click into it to see how. 
 
+EEVEE does not support this pass. Use Cycles for segmentation maps.
+
 See :meth:`include_segmentations <visionsim.simulate.blender.BlenderService.exposed_include_segmentations>` for more. 
 
 .. caution:: The ``From Max`` value of the Map Range node above determines which colors to sample. Internally, upon initialization this value is set to ``len(bpy.data.objects)``, however, if more objects are added after the fact then their colors might coincide. 
@@ -101,6 +110,8 @@ Material Maps
 -------------
 
 To generate material ID maps, the material index pass is enabled, which is directly saved as an EXR, or optionally colorized using the same ``ColorizeIndices`` node as segmentation maps to assign a unique color to each material index for previewing.
+
+EEVEE does not support this pass. Use Cycles for material maps.
 
 See :meth:`include_materials <visionsim.simulate.blender.BlenderService.exposed_include_materials>` for more.
 

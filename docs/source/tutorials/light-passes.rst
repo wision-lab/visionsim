@@ -1,7 +1,7 @@
 Light Passes
 ============
 
-A render is a single flattened image: once it is written you cannot change the lighting without rendering again. The light passes split that image into the parts it is made of, one per kind of light interaction, so a scene can be relit, recolored or re-composited after the fact from the same set of rendered frames. Cycles calls the specular passes "Glossy" throughout its interface.
+A render is a single flattened image: once it is written you cannot change the lighting without rendering again. The light passes split that image into the parts it is made of, one per kind of light interaction, so a scene can be relit, recolored or re-composited after the fact from the same set of rendered frames. Both engines call the specular passes "Glossy" in Blender 5.x; Cycles also uses that name throughout.
 
 |
 
@@ -18,10 +18,19 @@ Pass ``--config.include-diffuse-pass`` and/or ``--config.include-specular-pass``
 
 Every flag and render option works the same with :func:`blender.render-frame <visionsim.cli.blender.render_frame>`, which renders a single frame instead.
 
-The passes land beside ``frames/`` in one directory per pass, each with its own ``transforms.db`` describing that pass's camera:
+The passes land beside ``frames/`` in one directory per pass, each with its own ``transforms.db`` describing that pass's camera.
+
+Cycles writes:
 
 - ``diffuse/direct``, ``diffuse/indirect``, ``diffuse/color``
 - ``specular/direct``, ``specular/indirect``, ``specular/color``
+
+EEVEE Next writes:
+
+- ``diffuse/light``, ``diffuse/color``
+- ``specular/light``, ``specular/color``
+
+Select EEVEE with ``--config.engine EEVEE``. It requires Blender 4.2 or newer.
 
 They are written as 32-bit EXR, because the values are linear light rather than display-ready color. Cycles and EEVEE name these differently; see the note under the diagram below.
 
@@ -118,7 +127,10 @@ Only the diffuse and glossy passes described above are available. Blender can al
 
 Each pass is stored as a linear EXR at the render's full resolution, so enabling them can take significant disk space, several times that of the frames themselves. Saving them as half-float or with a lighter codec brings that back down at some precision cost.
 
-They are also unavailable from :doc:`blender.render-playblast <playblast>`. The viewport renderer has no equivalent of Cycles' light passes, so ``include_*`` flags are ignored and only the color preview is written.
+EEVEE has no indirect or transmission light passes. It also does not support the Cycles
+denoiser, so ``no-denoise`` has no effect there.
+
+They are also unavailable from :doc:`blender.render-playblast <playblast>`. The viewport renderer has no equivalent of render-engine light passes, so ``include_*`` flags are ignored and only the color preview is written.
 
 |
 
