@@ -255,9 +255,11 @@ def test_transient_bin_width_resolves_geometry():
     albedo = np.array([[1.0]])
     reference = calculate_transients(depth, albedo, n_tbins=10, max_depth=10.0, signal_photons=1.0, ambient_photons=0.0)
     from_width = calculate_transients(
-        depth, albedo, bin_width=1.0, max_depth=10.0, signal_photons=1.0, ambient_photons=0.0
+        depth, albedo, bin_width=PERIOD_10M / 10, max_depth=10.0, signal_photons=1.0, ambient_photons=0.0
     )
-    from_bins = calculate_transients(depth, albedo, bin_width=1.0, n_tbins=10, signal_photons=1.0, ambient_photons=0.0)
+    from_bins = calculate_transients(
+        depth, albedo, bin_width=PERIOD_10M / 10, n_tbins=10, signal_photons=1.0, ambient_photons=0.0
+    )
     torch.testing.assert_close(from_width, reference, rtol=1e-6, atol=1e-9)
     torch.testing.assert_close(from_bins, reference, rtol=1e-6, atol=1e-9)
 
@@ -280,7 +282,7 @@ def test_transient_overconstrained_inconsistent_raises():
     with pytest.raises(ValueError, match="give only one of them"):
         calculate_transients(depth, albedo, n_tbins=10, max_depth=10.0, period=2 * 15.0 / C)
     with pytest.raises(ValueError, match="give only one of them"):
-        calculate_transients(depth, albedo, n_tbins=10, bin_width=1.0, max_depth=11.0)
+        calculate_transients(depth, albedo, n_tbins=10, bin_width=PERIOD_10M / 10, max_depth=11.0)
 
 
 def test_transient_underconstrained_raises():
@@ -298,7 +300,7 @@ def test_transient_bin_width_must_divide_span():
     depth = np.array([[2.55]])
     albedo = np.array([[1.0]])
     with pytest.raises(ValueError, match="integer bin count"):
-        calculate_transients(depth, albedo, bin_width=3.0, max_depth=10.0)
+        calculate_transients(depth, albedo, bin_width=0.3 * PERIOD_10M, max_depth=10.0)
 
 
 # ──────── Scene-level readout: emulate_dtof ────────
@@ -310,17 +312,22 @@ MODELS = ["mc", "forward"]
 SCENE = {"n_tbins": 32, "max_depth": 10.0, "signal_photons": 0.4, "ambient_photons": 0.2, "pulse_width": 0.0}
 
 
-def _single_pixel_reference(depth, albedo, model, *, n_pulses, n_bins, dead_time_bins, free_running, generator=None):
+def _bins(n: int, n_tbins: int) -> float:
+    """Duration in seconds of ``n`` time bins when the 10 m round trip is split into ``n_tbins`` bins."""
+    return n * PERIOD_10M / n_tbins
+
+
+def _single_pixel_reference(depth, albedo, model, *, n_pulses, n_bins, dead_time, free_running, generator=None):
     """The scene-level result of a 1-pixel scene, built directly from the single-pixel kernels."""
     transient = calculate_transients(
         depth, albedo, None, **{k: v for k, v in SCENE.items() if k != "n_tbins"}, n_tbins=32
     )[0]
     if model == "mc":
         return simulate_ewh(
-            transient, n_pulses=n_pulses, n_bins=n_bins, dead_time_bins=dead_time_bins,
+            transient, n_pulses=n_pulses, n_bins=n_bins, dead_time=dead_time, bin_width=_bins(1, 32),
             free_running=free_running, generator=generator,
         ).numpy()  # fmt: skip
-    forward = forward_free_running(transient, dead_time_bins) if free_running else forward_sync(transient)
+    forward = forward_free_running(transient, dead_time, _bins(1, 32)) if free_running else forward_sync(transient)
     return (n_pulses * forward).reshape(n_bins, -1).sum(dim=-1).float().numpy()
 
 
@@ -328,7 +335,7 @@ def _single_pixel_reference(depth, albedo, model, *, n_pulses, n_bins, dead_time
 @pytest.mark.parametrize("free_running", [True, False], ids=["free-running", "sync"])
 def test_emulate_dtof_single_pixel_matches_kernels(model, free_running):
     depth, albedo = np.array([[2.5]]), np.array([[0.7]])
-    kwargs = {"n_pulses": 400, "n_bins": 8, "dead_time_bins": 4, "free_running": free_running}
+    kwargs = {"n_pulses": 400, "n_bins": 8, "dead_time": _bins(4, 32), "free_running": free_running}
     out = emulate_dtof(depth, albedo, model=model, generator=make_generator(20), **SCENE, **kwargs)
     ref = _single_pixel_reference(depth, albedo, model, generator=make_generator(20), **kwargs)
     assert out.shape == (1, 1, 8)
@@ -338,7 +345,7 @@ def test_emulate_dtof_single_pixel_matches_kernels(model, free_running):
 def test_emulate_dtof_mc_shape_and_integer_counts():
     depth = np.array([[1.0, 2.0], [3.0, 4.0]])
     ewh = emulate_dtof(
-        depth, np.full((2, 2), 0.5), n_pulses=500, n_bins=8, dead_time_bins=4, model="mc", generator=make_generator(13), **SCENE
+        depth, np.full((2, 2), 0.5), n_pulses=500, n_bins=8, dead_time=_bins(4, 32), model="mc", generator=make_generator(13), **SCENE
     )  # fmt: skip
     assert ewh.shape == (2, 2, 8)
     assert np.all(ewh >= 0)
@@ -347,7 +354,7 @@ def test_emulate_dtof_mc_shape_and_integer_counts():
 
 def test_emulate_dtof_reproducible_with_generator():
     depth, albedo = np.array([[1.0, 2.0]]), np.full((1, 2), 0.5)
-    kwargs = {"n_pulses": 200, "dead_time_bins": 4, **SCENE}
+    kwargs = {"n_pulses": 200, "dead_time": _bins(4, 32), **SCENE}
     # A shared generator object advances between calls; identical seeds reproduce instead.
     first = emulate_dtof(depth, albedo, generator=make_generator(15), **kwargs)
     second = emulate_dtof(depth, albedo, generator=make_generator(15), **kwargs)
@@ -358,10 +365,10 @@ def test_emulate_dtof_forward_sync_matches_analytic_counts():
     depth, albedo = np.array([[2.5]]), np.array([[1.0]])
     ewh = emulate_dtof(
         depth, albedo, n_tbins=100, max_depth=10.0, signal_photons=0.5, ambient_photons=0.0, reference_depth=None,
-        n_pulses=1000, dead_time_bins=7, free_running=False, model="forward", pulse_width=0.0,
+        n_pulses=1000, dead_time=_bins(7, 100), free_running=False, model="forward", pulse_width=0.0,
     )  # fmt: skip
     # Delta pulse: all signal in bin 25 with single-hit detection probability 1 - exp(-0.5);
-    # dead_time_bins is ignored in synchronous mode.
+    # dead_time is ignored in synchronous mode.
     assert ewh.shape == (1, 1, 100)
     assert ewh[0, 0, 25] == pytest.approx(1000 * (1 - math.exp(-0.5)), rel=1e-5)
     assert ewh[0, 0, :25].sum() == 0 and ewh[0, 0, 26:].sum() == 0
@@ -371,7 +378,7 @@ def test_emulate_dtof_forward_zero_dead_time_preserves_totals():
     depth, albedo = np.array([[1.0, 2.0]]), np.full((1, 2), 0.5)
     ewh = emulate_dtof(
         depth, albedo, n_tbins=32, max_depth=10.0, signal_photons=0.6, ambient_photons=0.3, reference_depth=None,
-        n_pulses=100, n_bins=4, dead_time_bins=0, model="forward", pulse_width=0.0,
+        n_pulses=100, n_bins=4, dead_time=0.0, model="forward", pulse_width=0.0,
     )  # fmt: skip
     assert ewh.shape == (1, 2, 4)
     # No dead time: every arrival is an expected detection.
@@ -383,7 +390,7 @@ def test_emulate_dtof_mc_matches_forward_at_low_flux(free_running):
     depth, albedo = np.array([[2.0, 4.0]]), np.full((1, 2), 0.25)
     kwargs = {
         "n_tbins": 64, "max_depth": 10.0, "signal_photons": 0.1, "ambient_photons": 0.05,
-        "n_pulses": 50000, "dead_time_bins": 3, "free_running": free_running, "pulse_width": 0.0,
+        "n_pulses": 50000, "dead_time": _bins(3, 64), "free_running": free_running, "pulse_width": 0.0,
     }  # fmt: skip
     mc = emulate_dtof(depth, albedo, model="mc", generator=make_generator(14), **kwargs)
     fwd = emulate_dtof(depth, albedo, model="forward", **kwargs)
@@ -400,10 +407,10 @@ def test_emulate_dtof_validation():
         emulate_dtof(depth, albedo, n_pulses=0, **base)
     with pytest.raises(ValueError, match="exact multiple"):
         emulate_dtof(depth, albedo, n_bins=10, **base)
-    with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
-        emulate_dtof(depth, albedo, dead_time_bins=-2, **base)
-    with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
-        emulate_dtof(depth, albedo, dead_time_bins=2.5, **base)
+    with pytest.raises(ValueError, match="dead_time must be a non-negative"):
+        emulate_dtof(depth, albedo, dead_time=-1e-9, **base)
+    with pytest.raises(ValueError, match="dead_time must be a non-negative"):
+        emulate_dtof(depth, albedo, dead_time=float("inf"), **base)
     with pytest.raises(ValueError, match="pulse_width"):
         emulate_dtof(depth, albedo, pulse_width=-1.0, **base)
 
@@ -411,7 +418,7 @@ def test_emulate_dtof_validation():
 @pytest.mark.parametrize("model", MODELS)
 def test_emulate_dtof_period_derives_max_depth(model):
     depth, albedo = np.array([[2.55]]), np.array([[1.0]])
-    kwargs = {"n_pulses": 100, "model": model, "dead_time_bins": 0, "pulse_width": 0.0}
+    kwargs = {"n_pulses": 100, "model": model, "dead_time": 0.0, "pulse_width": 0.0}
     by_range = emulate_dtof(depth, albedo, n_tbins=100, max_depth=10.0, generator=make_generator(16), **kwargs)
     by_period = emulate_dtof(depth, albedo, n_tbins=100, period=PERIOD_10M, generator=make_generator(16), **kwargs)
     assert np.allclose(by_period, by_range, rtol=1e-4, atol=1e-9)
@@ -427,3 +434,38 @@ def test_emulate_dtof_output_keeps_spatial_shape(model):
     assert ewh.shape == (2, 2, 32)
     assert ewh_1d.shape == (4, 32)
     assert np.allclose(ewh.reshape(-1, 32), ewh_1d)
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_emulate_dtof_dead_time_rounding_warns_once_per_scene(model, caplog):
+    depths, albedos = np.array([[1.0, 2.0], [3.0, 4.0]]), np.full((2, 2), 0.5)
+    # 4.3 bins is not a whole number of bins: rounded to 4 with a single warning, not one per pixel.
+    with caplog.at_level(logging.WARNING):
+        rounded = emulate_dtof(
+            depths, albedos, n_pulses=50, dead_time=_bins(4.3, 32), model=model, generator=make_generator(40), **SCENE
+        )
+    assert caplog.text.count("rounding to 4 bins") == 1
+    exact = emulate_dtof(
+        depths, albedos, n_pulses=50, dead_time=_bins(4, 32), model=model, generator=make_generator(40), **SCENE
+    )
+    np.testing.assert_array_equal(rounded, exact)
+
+
+def test_emulate_dtof_sync_ignores_dead_time_without_warning(caplog):
+    depths, albedos = np.array([[2.0]]), np.array([[0.5]])
+    kwargs = {"n_pulses": 100, "free_running": False, "model": "mc", **SCENE}
+    with caplog.at_level(logging.WARNING):
+        a = emulate_dtof(depths, albedos, dead_time=_bins(4.3, 32), generator=make_generator(41), **kwargs)
+    b = emulate_dtof(depths, albedos, dead_time=0.0, generator=make_generator(41), **kwargs)
+    np.testing.assert_array_equal(a, b)
+    assert caplog.text == ""
+
+
+def test_emulate_dtof_dead_time_is_physical_not_per_bin():
+    # The same dead time in seconds suppresses the same flux at any bin resolution.
+    depths, albedos = np.array([[2.0]]), np.array([[0.5]])
+    kwargs = {"n_pulses": 100, "model": "forward", "max_depth": 10.0, "signal_photons": 0.4, "ambient_photons": 4.0}
+    dead_time = 5 * PERIOD_10M / 64  # 5 bins at 64 bins, 10 bins at 128 bins
+    coarse = emulate_dtof(depths, albedos, n_tbins=64, dead_time=dead_time, **kwargs)
+    fine = emulate_dtof(depths, albedos, n_tbins=128, dead_time=dead_time, **kwargs)
+    assert fine.sum() == pytest.approx(coarse.sum(), rel=0.03)

@@ -1,6 +1,7 @@
 """dToF (direct time-of-flight) sensor emulation."""
 
 from .histogrammers import (  # noqa: F401
+    dead_time_to_bins,
     forward_free_running,
     forward_sync,
     simulate_ewh,

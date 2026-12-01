@@ -12,7 +12,7 @@ import scipy.constants
 import torch
 from torch import Tensor
 
-from visionsim.emulate.dtof.histogrammers import forward_free_running, forward_sync, simulate_ewh
+from visionsim.emulate.dtof.histogrammers import dead_time_to_bins, forward_free_running, forward_sync, simulate_ewh
 
 DtoFModel = Literal["mc", "forward"]
 
@@ -82,29 +82,33 @@ def _resolve_tof_geometry(
 ) -> tuple[int, float, float, float, float]:
     """Resolve the transient grid from any sufficient combination of geometry inputs.
 
-    The span is set by ``max_depth - min_depth``, by one full laser round trip (``period``
-    spans ``c * period / 2``), or by ``n_tbins * bin_width``; it must agree across every
-    given source. Any sufficient subset resolves the rest. Redundant but consistent inputs
-    log a warning; contradictory inputs raise.
+    The window is one laser round trip: it lasts ``period`` seconds and spans ``c * period / 2`` of
+    range. It is set by ``period``, by the depth range ``max_depth - min_depth`` (one round trip over
+    that range), or by ``n_tbins * bin_width``; it must agree across every given source. Any
+    sufficient subset resolves the rest. Redundant but consistent inputs log a warning; contradictory
+    inputs raise.
 
     Args:
-        n_tbins (int, optional): Number of transient bins over the span. Defaults to none
-            (derived from ``span / bin_width``, which must divide evenly).
-        bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
+        n_tbins (int, optional): Number of transient bins over the window. Defaults to none
+            (derived from ``period / bin_width``, which must divide evenly).
+        bin_width (float, optional): Duration of one time bin in seconds. Defaults to none
+            (``period / n_tbins``).
+        min_depth (float, optional): Depth of the first bin in metres; earlier returns wrap to the
             window's end. Defaults to 0.0.
         max_depth (float, optional): Depth past the last bin, in metres. Defaults to none
             (``min_depth + c * period / 2``).
-        period (float, optional): Laser period in seconds, spanning ``c * period / 2`` of
-            range. Defaults to none (``2 * span / c``).
+        period (float, optional): Laser period in seconds. Defaults to none
+            (``2 * (max_depth - min_depth) / c``).
 
     Returns:
-        Tuple of ``(n_tbins, bin_width, min_depth, max_depth, period)`` with every value resolved.
+        Tuple of ``(n_tbins, bin_width, min_depth, max_depth, period)`` with every value resolved;
+        times are in seconds and depths in metres.
 
     Raises:
-        ValueError: If no span or bin count can be derived, or given sources contradict.
+        ValueError: If no window or bin count can be derived, or given sources contradict.
     """
     tol = 1e-6
+    c = scipy.constants.c
     if n_tbins is not None and (int(n_tbins) != n_tbins or n_tbins <= 0):
         raise ValueError(f"n_tbins must be a positive integer, got {n_tbins!r}")
     if bin_width is not None and bin_width <= 0:
@@ -116,48 +120,49 @@ def _resolve_tof_geometry(
     if max_depth is not None and max_depth <= min_depth:
         raise ValueError(f"max_depth must be greater than min_depth ({min_depth!r}), got {max_depth!r}")
 
-    span: float
-    span_from_bins = False
+    window: float  # Duration of one laser round trip over the depth range, in seconds
+    window_from_bins = False
     if max_depth is not None:
-        span = max_depth - min_depth
+        window = 2 * (max_depth - min_depth) / c
         if period is not None:
-            period_span = scipy.constants.c * period / 2
-            if abs(span - period_span) > tol * max(span, period_span):
+            if abs(window - period) > tol * max(window, period):
                 raise ValueError(
-                    f"max_depth implies a span of {span!r} m but period implies {period_span!r} m; give only one of them"
+                    f"max_depth implies a period of {window!r} s but period is {period!r} s; give only one of them"
                 )
             # Over-constrained but consistent: the explicit range wins.
             logger.warning("both max_depth and period given and consistent; using max_depth=%r", max_depth)
     elif period is not None:
-        span = scipy.constants.c * period / 2
-        max_depth = min_depth + span
+        window = period
+        max_depth = min_depth + c * window / 2
     else:
         if n_tbins is None or bin_width is None:
             raise ValueError(
                 "ToF geometry is under-specified: provide max_depth or period, or both n_tbins and bin_width"
             )
-        span = n_tbins * bin_width
-        max_depth = min_depth + span
-        span_from_bins = True
+        window = n_tbins * bin_width
+        max_depth = min_depth + c * window / 2
+        window_from_bins = True
 
     if n_tbins is None:
         if bin_width is None:
             raise ValueError("ToF geometry is under-specified: provide n_tbins or bin_width")
-        n_exact = span / bin_width
+        n_exact = window / bin_width
         n_tbins = round(n_exact)
         if abs(n_exact - n_tbins) > tol * max(n_exact, 1.0):
-            raise ValueError(f"bin_width {bin_width!r} m does not divide the span {span!r} m into an integer bin count")
+            raise ValueError(
+                f"bin_width {bin_width!r} s does not divide the period {window!r} s into an integer bin count"
+            )
     elif bin_width is None:
-        bin_width = span / n_tbins
-    elif not span_from_bins and abs(n_tbins * bin_width - span) > tol * max(span, n_tbins * bin_width):
+        bin_width = window / n_tbins
+    elif not window_from_bins and abs(n_tbins * bin_width - window) > tol * max(window, n_tbins * bin_width):
         raise ValueError(
-            f"n_tbins * bin_width is {n_tbins * bin_width!r} m but the span is {span!r} m; give only one of them"
+            f"n_tbins * bin_width is {n_tbins * bin_width!r} s but the period is {window!r} s; give only one of them"
         )
-    elif not span_from_bins:
-        logger.warning("both n_tbins and bin_width given and consistent; using the span %r m", span)
+    elif not window_from_bins:
+        logger.warning("both n_tbins and bin_width given and consistent; using the period %r s", window)
 
     if period is None:
-        period = 2 * span / scipy.constants.c
+        period = window
     return n_tbins, bin_width, min_depth, max_depth, period
 
 
@@ -188,7 +193,8 @@ def calculate_transients(
     The signal falls off with the inverse square of the true surface depth,
     ``signal_photons * albedo * (reference_depth / depth) ** 2``, so ``signal_photons`` is the return
     of a unit-albedo surface at ``reference_depth``. The falloff uses the depth before range wrapping
-    and is floored at one bin width to stay finite near zero. Ambient does not fall off.
+    and is floored at the depth extent of one time bin (``c * bin_width / 2``) to stay finite near zero.
+    Ambient does not fall off.
 
     The signal impulse is then shaped by a Gaussian laser pulse of the given FWHM (see
     :func:`make_irf`), which conserves flux: the total rate per pixel is the signal mass plus ``ambient_photons``.
@@ -203,15 +209,16 @@ def calculate_transients(
         ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
             positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
             Defaults to none (uniform ambient).
-        n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
-            Defaults to none (derived from ``span / bin_width``, which must divide evenly).
-        bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
+        n_tbins (int, optional): Number of transient bins over one laser period.
+            Defaults to none (derived from ``period / bin_width``, which must divide evenly).
+        bin_width (float, optional): Duration of one time bin in seconds. Defaults to none
+            (``period / n_tbins``).
+        min_depth (float, optional): Depth of the first bin, in metres; earlier returns wrap to the
             window's end. Defaults to 0.0.
         max_depth (float, optional): Depth past the last bin, in metres; ``min_depth +
             c * period / 2`` when only ``period`` is given. Defaults to none (derived).
         period (float, optional): Laser period in seconds, spanning ``c * period / 2`` of
-            range. Defaults to none (derived as ``2 * span / c``).
+            range. Defaults to none (derived as ``2 * (max_depth - min_depth) / c``).
         signal_photons (float, optional): Scene-level signal photons per cycle at unit albedo.
             Defaults to 1.0.
         ambient_photons (float, optional): Scene-average ambient photons per cycle.
@@ -254,11 +261,10 @@ def calculate_transients(
         n_tbins=n_tbins, bin_width=bin_width, min_depth=min_depth, max_depth=max_depth, period=period
     )
 
-    # One bin lasts period / n_tbins; narrower pulses are not resolved by the sampled kernel.
-    bin_time = period / n_tbins
-    if 0 < pulse_width < bin_time * (1 - 1e-9):
+    # Narrower pulses are not resolved by the sampled kernel.
+    if 0 < pulse_width < bin_width * (1 - 1e-9):
         raise ValueError(
-            f"pulse_width must be 0 (no shaping) or at least one time bin ({bin_time!r} s for this geometry), "
+            f"pulse_width must be 0 (no shaping) or at least one time bin ({bin_width!r} s for this geometry), "
             f"got {pulse_width!r}"
         )
 
@@ -294,13 +300,14 @@ def calculate_transients(
     signal = signal_photons * albedos[valid]
     if reference_depth is not None:
         # True depth, not the wrapped one: an aliased return is still as faint as its real distance.
-        signal = signal * (reference_depth / depths[valid].clamp(min=bin_width)) ** 2
+        bin_depth = scipy.constants.c * bin_width / 2  # Depth extent of one time bin
+        signal = signal * (reference_depth / depths[valid].clamp(min=bin_depth)) ** 2
     transients[rows, transient_idx[valid]] = signal
 
     # Ambient: ambient_photons per cycle spread flat across the period.
     transients += (ambient_photons * weights / n_tbins).unsqueeze(1)
-    # Convert the pulse FWHM from seconds to bins: one bin lasts period / n_tbins.
-    return apply_irf(transients, pulse_width * n_tbins / period)
+    # Convert the pulse FWHM from seconds to bins.
+    return apply_irf(transients, pulse_width / bin_width)
 
 
 def emulate_dtof(
@@ -318,7 +325,7 @@ def emulate_dtof(
     reference_depth: float | None = 1.0,
     n_pulses: int = 1000,
     n_bins: int | None = None,
-    dead_time_bins: int = 10,
+    dead_time: float = 0.0,
     free_running: bool = True,
     model: DtoFModel = "mc",
     pulse_width: float = 0.0,
@@ -335,7 +342,7 @@ def emulate_dtof(
     Poisson photon arrivals and non-paralyzable dead time (iterative), while
     ``"forward"`` applies the single-pass analytical model of the chosen operation
     mode. Synchronous operation (``free_running=False``) records at most one photon
-    per cycle and ignores ``dead_time_bins``.
+    per cycle and ignores ``dead_time``.
 
     Args:
         depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
@@ -344,10 +351,11 @@ def emulate_dtof(
         ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
             positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
             Defaults to none (uniform ambient).
-        n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
-            Defaults to none (derived from ``span / bin_width``, which must divide evenly).
-        bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
+        n_tbins (int, optional): Number of transient bins over one laser period.
+            Defaults to none (derived from ``period / bin_width``, which must divide evenly).
+        bin_width (float, optional): Duration of one time bin in seconds. Defaults to none
+            (``period / n_tbins``).
+        min_depth (float, optional): Depth of the first bin, in metres; earlier returns wrap to the
             window's end. Defaults to 0.0.
         max_depth (float, optional): Depth past the last bin, in metres; ``min_depth +
             c * period / 2`` when only ``period`` is given. Defaults to none (derived).
@@ -361,8 +369,9 @@ def emulate_dtof(
         n_pulses (int, optional): Number of laser cycles per frame. Defaults to 1000.
         n_bins (int, optional): Number of EWH bins; must divide ``n_tbins``. Defaults to none
             (use ``n_tbins``).
-        dead_time_bins (int, optional): Non-paralyzable dead time in time bins, free-running
-            only. Defaults to 10.
+        dead_time (float, optional): Non-paralyzable dead time in seconds (``10e-9`` is 10 ns),
+            free-running only. It is rounded to a whole number of time bins, with a warning if that
+            changes it. Defaults to 0.0.
         free_running (bool, optional): Free-running (True) or synchronous single-hit (False)
             operation. Defaults to True.
         model (DtoFModel, optional): Readout model, per-cycle Monte-Carlo (``"mc"``) or
@@ -377,23 +386,24 @@ def emulate_dtof(
         counts for ``"forward"``.
 
     Raises:
-        ValueError: If ``model`` is unknown, ``n_pulses`` is not positive, ``dead_time_bins``
-            is not a non-negative integer, ``n_tbins`` is not an exact multiple of ``n_bins``,
+        ValueError: If ``model`` is unknown, ``n_pulses`` is not positive, ``dead_time``
+            is negative, ``n_tbins`` is not an exact multiple of ``n_bins``,
             or the geometry is under-specified or contradictory.
     """
     if model not in ("mc", "forward"):
         raise ValueError(f"model must be one of 'mc' or 'forward', got {model!r}")
     if n_pulses <= 0:
         raise ValueError(f"n_pulses must be > 0, got {n_pulses}")
-    if int(dead_time_bins) != dead_time_bins or dead_time_bins < 0:
-        raise ValueError(f"dead_time_bins must be a non-negative integer, got {dead_time_bins!r}")
-    dead_time_bins = int(dead_time_bins)
-    n_tbins, _bin_width, min_depth, max_depth, _period = _resolve_tof_geometry(
+    if not math.isfinite(dead_time) or dead_time < 0:
+        raise ValueError(f"dead_time must be a non-negative time in seconds, got {dead_time!r}")
+    n_tbins, bin_width, min_depth, max_depth, _period = _resolve_tof_geometry(
         n_tbins=n_tbins, bin_width=bin_width, min_depth=min_depth, max_depth=max_depth, period=period
     )
     n_bins = n_tbins if n_bins is None else n_bins
     if n_tbins % n_bins != 0:
         raise ValueError(f"n_tbins ({n_tbins}) must be an exact multiple of n_bins ({n_bins})")
+    # Round the dead time to whole bins once, so the per-pixel calls below do not each warn about it.
+    dead_time = dead_time_to_bins(dead_time, bin_width) * bin_width if free_running else 0.0
 
     transients = calculate_transients(
         depths,
@@ -417,7 +427,8 @@ def emulate_dtof(
                     row,
                     n_pulses=n_pulses,
                     n_bins=n_bins,
-                    dead_time_bins=dead_time_bins,
+                    dead_time=dead_time,
+                    bin_width=bin_width,
                     free_running=free_running,
                     generator=generator,
                 )
@@ -427,7 +438,10 @@ def emulate_dtof(
     else:
         # Expected counts per bin over all cycles, rebinned to the EWH resolution.
         distorted = torch.stack(
-            [forward_free_running(row, dead_time_bins) if free_running else forward_sync(row) for row in transients]
+            [
+                forward_free_running(row, dead_time, bin_width) if free_running else forward_sync(row)
+                for row in transients
+            ]
         )
         ewh = (n_pulses * distorted).reshape(-1, n_bins, n_tbins // n_bins).sum(dim=-1).to(torch.float32)
 

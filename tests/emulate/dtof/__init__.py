@@ -11,6 +11,12 @@ from __future__ import annotations
 import torch
 
 N_TBINS = 64
+BIN_WIDTH = 1e-10  # Duration of one time bin in seconds (0.1 ns)
+
+
+def dead(bins: int) -> dict[str, float]:
+    """Dead-time keyword arguments for a dead time of exactly ``bins`` time bins of ``BIN_WIDTH`` seconds."""
+    return {"dead_time": bins * BIN_WIDTH, "bin_width": BIN_WIDTH}
 
 
 def make_generator(seed: int = 0) -> torch.Generator:
