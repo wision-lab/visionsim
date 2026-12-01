@@ -307,6 +307,13 @@ def to_pointcloud(
     if output.suffix != ".ply":
         raise ValueError(f"Output file must have a .ply extension, instead got {output.suffix}.")
 
+    if ds_depths is not None and ds_points is None:
+        models = {camera.camera_model for camera in ds_depths.cameras or []}
+        if models - {None, "OPENCV"}:
+            raise ValueError(
+                "Depth-to-point conversion assumes a pinhole camera; use the `points` dataset for fisheye cameras."
+            )
+
     _log.info(f"Generating point cloud from {num_frames} frames (p={p})...")
 
     with _ply_stream(output, binary=binary, up_axis=up_axis) as write_points:
