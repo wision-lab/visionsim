@@ -538,13 +538,16 @@ def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, p
 
     masks = {}
     for engine in ("CYCLES", "BLENDER_EEVEE"):
-        scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", engine=engine)
+        # A centered feature is where fisheye and perspective nearly agree; pitch the
+        # camera off-axis and broaden the lens so a fallback would move the cube out.
+        scene = pano_scene_factory("FISHEYE_LENS_POLYNOMIAL", engine=engine, fisheye_polynomial_k1=-0.05)
         tmpdir = tmp_path_factory.mktemp(f"pano-{engine.lower()}")
 
-        with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
             client.initialize(scene.resolve(), tmpdir.resolve())
             client.set_film_transparent(True)
-            client.set_resolution(64, 64)
+            client.set_resolution(96, 96)
+            client.rotate_camera(40)
             client.include_frames(color_mode="RGBA")
             client.render_frame(10, allow_skips=False)
 
@@ -559,7 +562,7 @@ def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, p
 
     intersection = np.logical_and(cycles, eevee).sum()
     union = np.logical_or(cycles, eevee).sum()
-    assert intersection / union > 0.98
+    assert intersection / union > 0.97
 
     centroids = []
     for mask in (cycles, eevee):

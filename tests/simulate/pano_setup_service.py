@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -38,3 +39,9 @@ class PanoSetupService(BlenderService):
     def exposed_set_camera_type(self, camera_type: str) -> None:
         """Change the camera type after initialization to test constancy checks."""
         self.camera.data.type = camera_type
+
+    def exposed_rotate_camera(self, degrees: float) -> None:
+        """Clear camera animation and pitch it off-axis for engine-projection comparisons."""
+        camera = self.camera
+        camera.animation_data_clear()
+        camera.rotation_euler.x += math.radians(degrees)
