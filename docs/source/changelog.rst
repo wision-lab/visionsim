@@ -17,6 +17,7 @@ Added
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including
   per-frame intrinsic changes.
+- ``--config.film-transparent`` to enable or disable transparent film during a render.
 
 Changed
 ^^^^^^^
@@ -24,6 +25,8 @@ Changed
 - Camera metadata now declares ``camera_model="OPENCV"`` for perspective cameras and
   ``"OPENCV_FISHEYE"`` for panorama cameras.
 - Panorama cameras require Cycles, or EEVEE on Blender 5.3+. Playblast rejects panoramas.
+- ``initialize`` no longer overrides ``film_transparent``; the value saved in the blend-file is
+  kept unless ``--config.film-transparent`` is given.
 
 Fixed
 ^^^^^
