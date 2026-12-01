@@ -2,6 +2,7 @@ import itertools
 import json
 import os
 import shutil
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -533,6 +534,8 @@ def test_pano_playblast_rejected(tmp_path_factory, executable, pano_scene):
 def test_eevee_fisheye_matches_cycles_projection(tmp_path_factory, executable, pano_scene_factory):
     if _blender_version(executable) < (5, 3, 0):
         pytest.skip("EEVEE panoramic rendering requires Blender 5.3")
+    if "win" in sys.platform and os.environ.get("CI") == "true":
+        pytest.skip("EEVEE panorama rendering requires a GPU/GL context, unavailable on Windows CI")
 
     masks = {}
     for engine in ("CYCLES", "BLENDER_EEVEE"):
