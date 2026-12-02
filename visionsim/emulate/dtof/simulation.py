@@ -185,9 +185,10 @@ def calculate_transients(
 
     Signal and ambient flux are defined at scene level through a calibration setup
     assumption: ``signal_photons`` is the mean signal photons returned per laser cycle by
-    a unit-albedo surface, and ``ambient_photons`` is the scene-average ambient photons per
-    cycle, spatially weighted by ``ambient`` (e.g. the mean of a linear RGB render's
-    channels) when provided, else uniform. Laser power conversion and ambient light
+    a unit-albedo surface, and ``ambient_photons`` is the ambient photons per cycle at an
+    ambient level of 1 (e.g. a white pixel of a grayscale RGB render). Each pixel's ambient is
+    ``ambient_photons`` times its own ``ambient`` value, independent of other pixels; without
+    ``ambient`` every pixel is at level 1. Laser power conversion and ambient light
     source physics are intentionally left out.
 
     The signal falls off with the inverse square of the true surface depth,
@@ -203,12 +204,14 @@ def calculate_transients(
     depths outside ``[min_depth, max_depth)`` alias (range wrapping).
 
     Args:
-        depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
+        depths (torch.Tensor | npt.NDArray): Distance to the surface per pixel in metres, arbitrary shape
+            ``(*spatial,)``. It sets the time of flight, ``2 * depth / c``, and the inverse-square falloff, so the
+            maps are taken as given: Z-depth, or the distance along each ray for a physically exact path length.
         albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance in ``[0, 1]``, same shape
             as ``depths``.
-        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
-            positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
-            Defaults to none (uniform ambient).
+        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient level
+            (non-negative, typically in ``[0, 1]``), same shape as ``depths``, or a single level for the
+            whole scene. Defaults to none (level 1 everywhere).
         n_tbins (int, optional): Number of transient bins over one laser period.
             Defaults to none (derived from ``period / bin_width``, which must divide evenly).
         bin_width (float, optional): Duration of one time bin in seconds. Defaults to none
@@ -221,7 +224,7 @@ def calculate_transients(
             range. Defaults to none (derived as ``2 * (max_depth - min_depth) / c``).
         signal_photons (float, optional): Scene-level signal photons per cycle at unit albedo.
             Defaults to 1.0.
-        ambient_photons (float, optional): Scene-average ambient photons per cycle.
+        ambient_photons (float, optional): Ambient photons per cycle at ambient level 1.
             Defaults to 4.0.
         reference_depth (float, optional): Depth in metres at which ``signal_photons`` is defined;
             signal scales as ``(reference_depth / depth) ** 2``. None disables the falloff.
@@ -235,7 +238,7 @@ def calculate_transients(
 
     Raises:
         ValueError: If ``depths`` is not at least 1-D, ``albedos`` or ``ambient`` does not
-            match its shape, ``pulse_width`` is negative or shorter than one time bin, ``ambient`` has non-positive mean, the photon rates are negative,
+            match its shape, ``pulse_width`` is negative or shorter than one time bin, ``ambient`` is negative or non-finite, the photon rates are negative,
             or the geometry is under-specified or contradictory.
     """
     depths = torch.as_tensor(depths, dtype=torch.float32)
@@ -273,15 +276,14 @@ def calculate_transients(
     else:
         ambient_map: Tensor = torch.as_tensor(ambient, dtype=torch.float32)
         if ambient_map.ndim == 0:
-            # A scalar weights every pixel equally; mean-normalization cancels its value.
             ambient_map = torch.full_like(depths, float(ambient_map))
         if ambient_map.shape != depths.shape:
             raise ValueError(
                 f"ambient and depths must have the same shape, got {tuple(ambient_map.shape)} and {tuple(depths.shape)}"
             )
-        if float(ambient_map.mean()) <= 0:
-            raise ValueError("ambient must have a positive mean")
-        weights = ambient_map / ambient_map.mean()
+        if not bool(torch.isfinite(ambient_map).all()) or bool((ambient_map < 0).any()):
+            raise ValueError("ambient must be finite and non-negative")
+        weights = ambient_map
 
     # Flatten to one row per pixel so valid rows and bins index 1-D against each other.
     depths = depths.reshape(-1)
@@ -304,7 +306,7 @@ def calculate_transients(
         signal = signal * (reference_depth / depths[valid].clamp(min=bin_depth)) ** 2
     transients[rows, transient_idx[valid]] = signal
 
-    # Ambient: ambient_photons per cycle spread flat across the period.
+    # Ambient: ambient_photons per cycle at level 1, scaled by the pixel's level and spread flat across the period.
     transients += (ambient_photons * weights / n_tbins).unsqueeze(1)
     # Convert the pulse FWHM from seconds to bins.
     return apply_irf(transients, pulse_width / bin_width)
@@ -334,8 +336,8 @@ def emulate_dtof(
     """Emulate dToF equi-width histogram (EWH) measurements for one frame.
 
     Signal and ambient flux follow the scene-level calibration of
-    :func:`calculate_transients`; passing an ambient map (e.g. the mean of a linear
-    RGB render's channels) weights the ambient flux per pixel, while the albedo map
+    :func:`calculate_transients`; passing an ambient map (e.g. a grayscale RGB
+    render in [0, 1]) scales the ambient flux per pixel, while the albedo map
     scales the signal return.
 
     Two readout models are supported: ``"mc"`` simulates every laser cycle with
@@ -345,12 +347,14 @@ def emulate_dtof(
     per cycle and ignores ``dead_time``.
 
     Args:
-        depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
+        depths (torch.Tensor | npt.NDArray): Distance to the surface per pixel in metres, arbitrary shape
+            ``(*spatial,)``. It sets the time of flight, ``2 * depth / c``, and the inverse-square falloff, so the
+            maps are taken as given: Z-depth, or the distance along each ray for a physically exact path length.
         albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance in ``[0, 1]``, same shape
             as ``depths``.
-        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
-            positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
-            Defaults to none (uniform ambient).
+        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient level
+            (non-negative, typically in ``[0, 1]``), same shape as ``depths``, or a single level for the
+            whole scene. Defaults to none (level 1 everywhere).
         n_tbins (int, optional): Number of transient bins over one laser period.
             Defaults to none (derived from ``period / bin_width``, which must divide evenly).
         bin_width (float, optional): Duration of one time bin in seconds. Defaults to none
@@ -363,7 +367,7 @@ def emulate_dtof(
             range. Defaults to none (derived as ``2 * span / c``).
         signal_photons (float, optional): Scene-level signal photons per cycle at unit albedo.
             Defaults to 1.0.
-        ambient_photons (float, optional): Scene-average ambient photons per cycle. Defaults to 4.0.
+        ambient_photons (float, optional): Ambient photons per cycle at ambient level 1. Defaults to 4.0.
         reference_depth (float, optional): Depth in metres at which ``signal_photons`` is defined;
             signal falls off as the inverse square of depth. None disables it. Defaults to 1.0.
         n_pulses (int, optional): Number of laser cycles per frame. Defaults to 1000.

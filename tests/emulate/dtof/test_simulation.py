@@ -49,15 +49,45 @@ def test_transient_impulse_bin_and_amplitude():
 def test_transient_ambient_scene_calibration():
     depth = np.full((1, 2), 5.0)
     albedo = np.zeros((1, 2))
-    ambient = np.array([[1.0, 3.0]])  # mean-normalized weights: 0.5 and 1.5
+    ambient = np.array([[0.5, 1.0]])  # gray levels; ambient_photons is the ambient at level 1
     tr = calculate_transients(
         depth, albedo, ambient, n_tbins=10, max_depth=10.0, signal_photons=1.0, ambient_photons=4.0
     )
     assert tr.shape == (2, 10)
-    # Albedo zero: ambient only, flat across the period, scene-average ambient_photons.
+    # Albedo zero: ambient only, flat across the period, ambient_photons at level 1, scaled per pixel.
     assert (tr[0] == tr[0, 0]).all() and (tr[1] == tr[1, 0]).all()
     assert tr[0].sum().item() == pytest.approx(4.0 * 0.5)
-    assert tr[1].sum().item() == pytest.approx(4.0 * 1.5)
+    assert tr[1].sum().item() == pytest.approx(4.0 * 1.0)
+
+
+def test_transient_ambient_is_independent_of_other_pixels():
+    kwargs = {"n_tbins": 8, "max_depth": 10.0, "signal_photons": 1.0, "ambient_photons": 2.0}
+    albedo = np.zeros((1, 2))
+    depth = np.full((1, 2), 5.0)
+    dim = calculate_transients(depth, albedo, np.array([[0.5, 0.1]]), **kwargs)
+    bright = calculate_transients(depth, albedo, np.array([[0.5, 1.0]]), **kwargs)
+    assert torch.equal(dim[0], bright[0])
+    assert dim[0].sum().item() == pytest.approx(2.0 * 0.5)
+    assert dim[1].sum().item() == pytest.approx(2.0 * 0.1)
+
+
+def test_transient_zero_ambient_pixel_has_no_background():
+    tr = calculate_transients(
+        np.full((1, 2), 5.0),
+        np.zeros((1, 2)),
+        np.array([[0.0, 1.0]]),
+        n_tbins=8,
+        max_depth=10.0,
+        ambient_photons=3.0,
+    )
+    assert tr[0].sum().item() == 0.0
+    assert tr[1].sum().item() == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("bad", [-0.1, float("nan"), float("inf")])
+def test_transient_invalid_ambient_raises(bad):
+    with pytest.raises(ValueError, match="ambient"):
+        calculate_transients(np.full((1, 2), 5.0), np.zeros((1, 2)), np.array([[0.5, bad]]), n_tbins=8, max_depth=10.0)
 
 
 def test_transient_scalar_ambient_broadcasts_over_scene():
@@ -66,15 +96,17 @@ def test_transient_scalar_ambient_broadcasts_over_scene():
     uniform = calculate_transients(
         depth, albedo, None, n_tbins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0
     )
-    for scalar in (0.7, 3.0):
-        tr = calculate_transients(
-            depth, albedo, scalar, n_tbins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0
-        )
-        assert torch.equal(tr, uniform)
+    kwargs = {"n_tbins": 8, "max_depth": 10.0, "signal_photons": 1.0, "ambient_photons": 2.0}
+    assert torch.equal(calculate_transients(depth, albedo, 1.0, **kwargs), uniform)
+    # A scalar is the ambient level of every pixel.
+    half = calculate_transients(depth, albedo, 0.5, **kwargs)
+    signal = 1.0 * 0.5 * (1.0 / 5.0) ** 2  # signal_photons * albedo * (reference_depth / depth)^2
+    assert torch.allclose(half.sum(1), torch.full((4,), signal + 2.0 * 0.5))
+    assert torch.allclose(calculate_transients(depth, albedo, 0.0, **kwargs).sum(1), torch.full((4,), signal))
     with pytest.raises(ValueError, match="reference_depth"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=4, max_depth=10.0, reference_depth=0.0)
-    with pytest.raises(ValueError, match="positive mean"):
-        calculate_transients(depth, albedo, 0.0, n_tbins=8, max_depth=10.0)
+    with pytest.raises(ValueError, match="non-negative"):
+        calculate_transients(depth, albedo, -1.0, n_tbins=8, max_depth=10.0)
 
 
 def test_transient_depth_wraps_over_max_depth():
@@ -163,8 +195,6 @@ def test_transient_validation():
         calculate_transients(np.zeros((2, 2)), np.zeros((3, 3)), n_tbins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="non-negative"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=4, max_depth=10.0, signal_photons=-1.0)
-    with pytest.raises(ValueError, match="positive mean"):
-        calculate_transients(np.zeros((1, 2)), np.zeros((1, 2)), np.zeros((1, 2)), n_tbins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="n_tbins"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=0, max_depth=10.0)
     with pytest.raises(ValueError, match="max_depth"):
