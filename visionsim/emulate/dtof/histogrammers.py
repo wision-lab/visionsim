@@ -8,10 +8,13 @@ import torch
 from torch import Tensor
 
 
-def _validate_rates(phi_bar: Tensor) -> None:
-    """Reject non-finite arrival rates, which would otherwise crash or propagate NaN."""
+def _check_phi_bar(phi_bar: Tensor, dtype: torch.dtype) -> Tensor:
+    """Validate a single-pixel rate tensor and return it as non-negative ``dtype`` values."""
+    if phi_bar.ndim != 1:
+        raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
     if not torch.isfinite(phi_bar).all():
         raise ValueError("phi_bar must contain only finite values")
+    return torch.clamp(phi_bar.to(dtype), min=0.0)
 
 
 def _check_dead_time_bins(dead_time_bins: int) -> int:
@@ -26,11 +29,7 @@ def _sample_arrivals_dense(
     n_pulses: int,
     generator: torch.Generator | None = None,
 ) -> tuple[Tensor, Tensor]:
-    """Draw a dense ``(n_pulses, n_tbins)`` Poisson table and return its occupied cells.
-
-    Above one mean photon per bin this table holds fewer elements than the arrival stream
-    the sparse sampler would materialize; below it, :func:`_sample_arrivals_sparse` is cheaper.
-    """
+    """Draw a dense ``(n_pulses, n_tbins)`` Poisson table and return its occupied cells."""
     counts = torch.poisson(rates.to(torch.float32).expand(n_pulses, -1), generator=generator)
     flat = counts.reshape(-1).to(torch.int64)
     occupied = torch.nonzero(flat, as_tuple=False).squeeze(-1)
@@ -67,7 +66,7 @@ def _sample_arrivals_sparse(
     if n_photons == 0:
         return empty, empty
 
-    n_tbins = int(rates.shape[0])
+    (n_tbins,) = rates.shape
     bins = torch.multinomial(rates.to(torch.float64), n_photons, replacement=True, generator=generator)
     cycles = torch.randint(0, n_pulses, (n_photons,), generator=generator, dtype=torch.int64)
 
@@ -76,17 +75,30 @@ def _sample_arrivals_sparse(
     return occupied.to(torch.int64), counts.to(torch.int64)
 
 
+def _sample_arrivals(
+    rates: Tensor,
+    n_pulses: int,
+    generator: torch.Generator | None = None,
+) -> tuple[Tensor, Tensor]:
+    """Draw occupied cells with whichever sampler yields fewer elements.
+
+    Sparse sampling draws one element per photon; above one photon per bin the dense table is
+    smaller than the arrival stream it represents.
+    """
+    (n_tbins,) = rates.shape
+    if float(rates.sum()) >= n_tbins:
+        return _sample_arrivals_dense(rates, n_pulses, generator=generator)
+    return _sample_arrivals_sparse(rates, n_pulses, generator=generator)
+
+
 def _walk_occupied(
     occupied: npt.NDArray[np.int64],
-    occ_counts: npt.NDArray[np.int64],
     n_tbins: int,
     dead_time_bins: int,
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64]]:
-    """Sequentially scan occupied cells under non-paralyzable dead time. Returns (cycles, bins)."""
-    # A cell yields at most one detection under dead time; only without it does every photon count.
-    capacity = int(occ_counts.sum()) if dead_time_bins == 0 else int(occupied.shape[0])
-    out_cycle: npt.NDArray[np.int64] = np.empty(capacity, dtype=np.int64)
-    out_bin: npt.NDArray[np.int64] = np.empty(capacity, dtype=np.int64)
+    """Sequentially scan occupied cells under positive non-paralyzable dead time. Returns (cycles, bins)."""
+    out_cycle: npt.NDArray[np.int64] = np.empty(int(occupied.shape[0]), dtype=np.int64)
+    out_bin: npt.NDArray[np.int64] = np.empty_like(out_cycle)
     n_out = 0
 
     t_armed = -1
@@ -95,13 +107,8 @@ def _walk_occupied(
         if g < t_armed:
             continue
 
-        # A cell inside dead time yields one detection; without dead time every photon is detected.
-        n_emit = int(occ_counts[i]) if dead_time_bins == 0 else 1
-        cycle, bin_ = divmod(g, n_tbins)
-        for _ in range(n_emit):
-            out_cycle[n_out] = cycle
-            out_bin[n_out] = bin_
-            n_out += 1
+        out_cycle[n_out], out_bin[n_out] = divmod(g, n_tbins)
+        n_out += 1
         t_armed = g + dead_time_bins
 
     return out_cycle[:n_out], out_bin[:n_out]
@@ -146,37 +153,28 @@ def simulate_photon_timestamps(
         ValueError: If ``phi_bar`` is not 1-D or contains a non-finite value, ``n_pulses`` is not
             positive, or ``dead_time_bins`` is not a non-negative integer.
     """
-    if phi_bar.ndim != 1:
-        raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
     if n_pulses <= 0:
         raise ValueError(f"n_pulses must be > 0, got {n_pulses}")
     dead_time_bins = _check_dead_time_bins(dead_time_bins)
-    _validate_rates(phi_bar)
+    rates = _check_phi_bar(phi_bar, torch.float32)
+    (n_tbins,) = rates.shape
 
-    rates = torch.clamp(phi_bar.to(torch.float32), min=0.0)
-    n_tbins = int(rates.shape[-1])
-
-    # Sparse sampling draws fewer elements while cells are mostly empty; above one photon per
-    # bin the dense table is smaller than the arrival stream it would represent.
-    if float(rates.sum()) >= n_tbins:
-        occupied, occ_counts = _sample_arrivals_dense(rates, n_pulses, generator=generator)
-    else:
-        occupied, occ_counts = _sample_arrivals_sparse(rates, n_pulses, generator=generator)
+    occupied, occ_counts = _sample_arrivals(rates, n_pulses, generator=generator)
     occupied_np, occ_counts_np = occupied.numpy(), occ_counts.numpy()
 
     if not free_running:
         # Synchronous single-hit: keep only the first occupied bin of every cycle.
-        if occupied_np.shape[0] == 0:
-            return torch.zeros((0, 2), dtype=torch.int64)
         cycle_of = occupied_np // n_tbins
-        first = np.empty(cycle_of.shape[0], dtype=bool)
-        first[0] = True
-        np.not_equal(cycle_of[1:], cycle_of[:-1], out=first[1:])
+        first = np.ones(cycle_of.shape[0], dtype=bool)
+        first[1:] = cycle_of[1:] != cycle_of[:-1]
         g = occupied_np[first]
         cyc, bns = cycle_of[first], g % n_tbins
-        return torch.stack([torch.from_numpy(cyc), torch.from_numpy(bns)], dim=1).to(torch.int64)
-
-    cyc, bns = _walk_occupied(occupied_np, occ_counts_np, n_tbins, dead_time_bins)
+    elif dead_time_bins == 0:
+        # Every photon is detected, so the dead-time scan can be skipped.
+        cyc = np.repeat(occupied_np // n_tbins, occ_counts_np)
+        bns = np.repeat(occupied_np % n_tbins, occ_counts_np)
+    else:
+        cyc, bns = _walk_occupied(occupied_np, n_tbins, dead_time_bins)
     return torch.stack([torch.from_numpy(cyc), torch.from_numpy(bns)], dim=1).to(torch.int64)
 
 
@@ -239,10 +237,7 @@ def forward_sync(phi_bar: Tensor) -> Tensor:
         .. [1] `Coates (1968), "The correction for photon 'pile-up' in the measurement of
                 radiative lifetimes". <https://doi.org/10.1088/0022-3735/1/8/437>`_
     """
-    if phi_bar.ndim != 1:
-        raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
-    _validate_rates(phi_bar)
-    phi = torch.clamp(phi_bar.to(torch.float64), min=0.0)
+    phi = _check_phi_bar(phi_bar, torch.float64)
     # Flux accumulated strictly before each bin; exp/expm1 keep precision at low flux.
     before = torch.cumsum(phi, dim=0) - phi
     return torch.exp(-before) * -torch.expm1(-phi)
@@ -289,18 +284,15 @@ def forward_free_running(phi_bar: Tensor, dead_time_bins: int) -> Tensor:
         .. [2] `Müller (1973), "Dead-time problems".
                 <https://doi.org/10.1016/0029-554X(73)90773-8>`_
     """
-    if phi_bar.ndim != 1:
-        raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
     d = _check_dead_time_bins(dead_time_bins)
-    _validate_rates(phi_bar)
-    phi = torch.clamp(phi_bar.to(torch.float64), min=0.0)
+    phi = _check_phi_bar(phi_bar, torch.float64)
     if d == 0:
         return phi
     if float(phi.sum()) == 0.0:
         return torch.zeros_like(phi)
 
     p = (-torch.expm1(-phi)).numpy()
-    n_tbins = p.shape[0]
+    (n_tbins,) = p.shape
 
     def step(v: npt.NDArray[np.float64], p_k: float) -> npt.NDArray[np.float64]:
         # v[..., r]: probability of r bins left until re-arm. Dead states count down; the armed
@@ -363,4 +355,5 @@ def simulate_ewh(
     timestamps = simulate_photon_timestamps(
         phi_bar, n_pulses, dead_time_bins=dead_time_bins, free_running=free_running, generator=generator
     )
-    return timestamps_to_histogram(timestamps, phi_bar.shape[-1], n_bins)
+    (n_tbins,) = phi_bar.shape
+    return timestamps_to_histogram(timestamps, n_tbins, n_bins)

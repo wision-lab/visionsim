@@ -281,10 +281,10 @@ def calculate_transients(
     )
 
     # One bin lasts period / n_tbins; narrower pulses are not resolved by the sampled kernel.
-    bin_time = period / n_tbins
-    if 0 < pulse_width < bin_time * (1 - 1e-9):
+    pulse_width_bins = pulse_width * n_tbins / period
+    if 0 < pulse_width_bins < 1 - 1e-9:
         raise ValueError(
-            f"pulse_width must be 0 (no shaping) or at least one time bin ({bin_time!r} s for this geometry), "
+            f"pulse_width must be 0 (no shaping) or at least one time bin ({period / n_tbins!r} s for this geometry), "
             f"got {pulse_width!r}"
         )
 
@@ -294,7 +294,7 @@ def calculate_transients(
         ambient_map: Tensor = torch.as_tensor(ambient, dtype=torch.float32)
         if ambient_map.ndim == 0:
             # A scalar weights every pixel equally; mean-normalization cancels its value.
-            ambient_map = torch.full_like(depths, float(ambient_map))
+            ambient_map = ambient_map.expand(depths.shape)
         if ambient_map.shape != depths.shape:
             raise ValueError(
                 f"ambient and depths must have the same shape, got {tuple(ambient_map.shape)} and {tuple(depths.shape)}"
@@ -327,7 +327,7 @@ def calculate_transients(
     # Ambient: ambient_photons per cycle spread flat across the period.
     transients += (ambient_photons * weights / n_tbins).unsqueeze(1)
     # Convert the pulse FWHM from seconds to bins: one bin lasts period / n_tbins.
-    transients = apply_irf(transients, pulse_width * n_tbins / period)
+    transients = apply_irf(transients, pulse_width_bins)
     if not torch.isfinite(transients).all():
         raise ValueError("photon rates must be finite")
     return transients
