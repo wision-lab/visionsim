@@ -14,16 +14,23 @@ from torch import Tensor
 
 from visionsim.emulate.dtof.histogrammers import _check_dead_time_bins, forward_free_running, forward_sync, simulate_ewh
 
-DtoFModel = Literal["mc", "forward"]
+DtofModel = Literal["mc", "forward"]
 
 logger = logging.getLogger(__name__)
 
 
 def make_irf(pulse_width_bins: float = 1.0) -> Tensor:
-    """Build a normalized Gaussian laser pulse (instrument response function) kernel.
+    r"""Build a normalized Gaussian laser pulse (instrument response function) kernel.
 
-    The Gaussian is sampled at bin centers, so it is accurate for pulses of at least about
-    one bin; narrower pulses collapse towards a single tap.
+    The kernel is
+
+    .. math::
+
+        w(x) \propto \exp\left(-\frac{x^2}{2\sigma^2}\right), \qquad
+        \sigma = \frac{w_\mathrm{FWHM}}{2\sqrt{2\ln 2}},
+
+    sampled at bin centers and normalized. It is accurate for pulses of at least about one bin;
+    narrower pulses collapse towards a single tap.
 
     Args:
         pulse_width_bins (float, optional): Pulse full width at half maximum, in time bins.
@@ -47,11 +54,18 @@ def make_irf(pulse_width_bins: float = 1.0) -> Tensor:
 
 
 def apply_irf(transients: Tensor, pulse_width_bins: float) -> Tensor:
-    """Convolve transients with a Gaussian laser pulse along the last (time) axis.
+    r"""Convolve transients with a Gaussian laser pulse along the last (time) axis.
 
     The transient is periodic in the laser period (late returns alias to early bins), so the
-    convolution is circular: pulse energy spilling past one end of the window re-enters at
-    the other, and the total flux of every transient is conserved.
+    convolution is circular:
+
+    .. math::
+
+        y_k = \sum_j w_j\, x_{(k - j + h) \bmod n},
+
+    with :math:`h` the half-width of the kernel and :math:`n` the number of bins. Pulse energy
+    spilling past one end of the window re-enters at the other, so
+    :math:`\sum_k y_k = \sum_k x_k`; zero padding instead drops that energy at the window edges.
 
     Args:
         transients (torch.Tensor): Photon rates of shape ``(..., n_tbins)``.
@@ -80,12 +94,12 @@ def _resolve_tof_geometry(
     max_depth: float | None = None,
     period: float | None = None,
 ) -> tuple[int, float, float, float, float]:
-    """Resolve the transient grid from any sufficient combination of geometry inputs.
+    r"""Resolve the transient grid from any sufficient combination of geometry inputs.
 
-    The span is set by ``max_depth - min_depth``, by one full laser round trip (``period``
-    spans ``c * period / 2``), or by ``n_tbins * bin_width``; it must agree across every
-    given source. Any sufficient subset resolves the rest. Redundant but consistent inputs
-    log a warning; contradictory inputs raise.
+    The span is set by :math:`d_\mathrm{max} - d_\mathrm{min}`, by one full laser round trip
+    (:math:`cT/2` for period :math:`T`), or by :math:`n_\mathrm{tbins}\,\Delta` for bin width
+    :math:`\Delta`; it must agree across every given source. Any sufficient subset resolves the
+    rest. Redundant but consistent inputs log a warning; contradictory inputs raise.
 
     Args:
         n_tbins (int, optional): Number of transient bins over the span. Defaults to none
@@ -94,9 +108,9 @@ def _resolve_tof_geometry(
         min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
             window's end. Defaults to 0.0.
         max_depth (float, optional): Depth past the last bin, in metres. Defaults to none
-            (``min_depth + c * period / 2``).
-        period (float, optional): Laser period in seconds, spanning ``c * period / 2`` of
-            range. Defaults to none (``2 * span / c``).
+            (:math:`d_\mathrm{min} + cT/2` when only ``period`` is given).
+        period (float, optional): Laser period in seconds, spanning :math:`cT/2` of
+            range. Defaults to none (:math:`2s/c` for span :math:`s`).
 
     Returns:
         Tuple of ``(n_tbins, bin_width, min_depth, max_depth, period)`` with every value resolved.
@@ -176,7 +190,7 @@ def calculate_transients(
     reference_depth: float | None = 1.0,
     pulse_width: float = 0.0,
 ) -> Tensor:
-    """Compute per-pixel photon arrival rates from a depth map and reflectance.
+    r"""Compute per-pixel photon arrival rates from a depth map and reflectance.
 
     Signal and ambient flux are defined at scene level through a calibration setup
     assumption: ``signal_photons`` is the mean signal photons returned per laser cycle by
@@ -185,13 +199,21 @@ def calculate_transients(
     channels) when provided, else uniform. Laser power conversion and ambient light
     source physics are intentionally left out.
 
-    The signal falls off with the inverse square of the true surface depth,
-    ``signal_photons * albedo * (reference_depth / depth) ** 2``, so ``signal_photons`` is the return
-    of a unit-albedo surface at ``reference_depth``. The falloff uses the depth before range wrapping
-    and is floored at one bin width to stay finite near zero. Ambient does not fall off.
+    The signal rate per bin falls off with the inverse square of the true surface depth,
+
+    .. math::
+
+        r = \Phi_\mathrm{sig}\,\alpha \left(\frac{d_\mathrm{ref}}{d}\right)^2,
+
+    where :math:`\Phi_\mathrm{sig}` is ``signal_photons``, :math:`\alpha` the albedo,
+    :math:`d` the true depth and :math:`d_\mathrm{ref}` the reference depth, so
+    ``signal_photons`` is the return of a unit-albedo surface at ``reference_depth``. The falloff
+    uses the depth before range wrapping and is floored at one bin width to stay finite near
+    zero. Ambient does not fall off.
 
     The signal impulse is then shaped by a Gaussian laser pulse of the given FWHM (see
-    :func:`make_irf`), which conserves flux: the total rate per pixel is the signal mass plus ``ambient_photons``.
+    :func:`make_irf`), which conserves flux: the total rate per pixel is
+    :math:`\Phi_\mathrm{sig}\,\alpha\,(d_\mathrm{ref}/d)^2 + \Phi_\mathrm{amb}`.
 
     Non-finite or non-positive depths model no surface and contribute ambient only;
     depths outside ``[min_depth, max_depth)`` alias (range wrapping).
@@ -217,11 +239,11 @@ def calculate_transients(
         ambient_photons (float, optional): Scene-average ambient photons per cycle.
             Defaults to 4.0.
         reference_depth (float, optional): Depth in metres at which ``signal_photons`` is defined;
-            signal scales as ``(reference_depth / depth) ** 2``. None disables the falloff.
+            signal scales as :math:`(d_\mathrm{ref}/d)^2`. None disables the falloff.
             Defaults to 1.0.
         pulse_width (float, optional): Laser pulse full width at half maximum, in seconds
             (``1e-9`` is 1 ns); zero skips pulse shaping, otherwise it must span at least one
-            time bin (``period / n_tbins``). Defaults to 0.0.
+            time bin (:math:`T/n_\mathrm{tbins}`). Defaults to 0.0.
 
     Returns:
         Per-pixel mean photon rate per bin of shape ``(n_pixels, n_tbins)``, one row per flattened pixel.
@@ -328,7 +350,7 @@ def emulate_dtof(
     n_bins: int | None = None,
     dead_time_bins: int = 10,
     free_running: bool = True,
-    model: DtoFModel = "mc",
+    model: DtofModel = "mc",
     pulse_width: float = 0.0,
     generator: torch.Generator | None = None,
 ) -> npt.NDArray[np.floating]:
@@ -374,7 +396,7 @@ def emulate_dtof(
             only. Defaults to 10.
         free_running (bool, optional): Free-running (True) or synchronous single-hit (False)
             operation. Defaults to True.
-        model (DtoFModel, optional): Readout model, per-cycle Monte-Carlo (``"mc"``) or the
+        model (DtofModel, optional): Readout model, per-cycle Monte-Carlo (``"mc"``) or the
             analytical steady-state expectation (``"forward"``). ``"mc"`` simulates each frame
             with the receiver armed at start (able to detect; it is disarmed for
             ``dead_time_bins`` after every detection). ``"forward"`` returns the stationary

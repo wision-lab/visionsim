@@ -1,8 +1,4 @@
-"""Tests for dToF photon sampling, dead-time and histogramming kernels.
-
-Stage 2 covers the Monte-Carlo and histogram utilities; stage 3 checks the single-pixel analytical
-forward models against them (3a synchronous, 3b free-running).
-"""
+"""Tests for dToF photon sampling, dead-time and histogramming kernels."""
 
 from __future__ import annotations
 
@@ -76,6 +72,11 @@ def test_sync_timestamps_single_hit_per_cycle():
     # Synchronous operation records at most one photon per cycle.
     assert cycles.unique().numel() == cycles.numel()
     assert cycles.numel() > 300
+    # With a single lit bin, every hit must land there.
+    lit = torch.zeros(N_TBINS)
+    lit[40] = 0.5
+    hits = simulate_photon_timestamps(lit, 500, free_running=False, generator=make_generator(3))
+    assert hits.numel() > 0 and (hits[:, 1] == 40).all()
 
 
 def test_sync_ignores_dead_time():
@@ -90,6 +91,9 @@ def test_free_running_no_dead_time_detects_every_arrival():
     ts = simulate_photon_timestamps(phi, 300, dead_time_bins=0, generator=make_generator(7))
     _, counts = _sample_arrivals_sparse(phi, 300, generator=make_generator(7))
     assert ts.shape[0] == counts.sum()
+    # Dead time suppresses detections relative to the free-running count.
+    dead = simulate_photon_timestamps(phi, 300, dead_time_bins=16, generator=make_generator(7))
+    assert dead.shape[0] < ts.shape[0]
 
 
 def test_histogram_counts_and_rebin():

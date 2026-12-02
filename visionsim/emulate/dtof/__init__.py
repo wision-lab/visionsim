@@ -8,7 +8,7 @@ from .histogrammers import (  # noqa: F401
     timestamps_to_histogram,
 )
 from .simulation import (  # noqa: F401
-    DtoFModel,
+    DtofModel,
     apply_irf,
     calculate_transients,
     emulate_dtof,

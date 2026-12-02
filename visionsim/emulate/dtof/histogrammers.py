@@ -115,20 +115,20 @@ def simulate_photon_timestamps(
     free_running: bool = True,
     generator: torch.Generator | None = None,
 ) -> Tensor:
-    """Simulate photon detection timestamps of a single pixel over ``n_pulses`` laser cycles.
+    r"""Simulate photon detection timestamps of a single pixel over ``n_pulses`` laser cycles.
 
     Synchronous operation (``free_running=False``) arms the receiver at every cycle start and
     records at most one photon per cycle, so ``dead_time_bins`` has no effect. Free-running
     operation keeps the receiver armed across cycles and applies a non-paralyzable dead time
     of ``dead_time_bins`` bins after every detection.
 
-    Dead-time convention: a detection in bin ``g`` re-arms the receiver at bin ``g + dead_time_bins``,
-    so consecutive detections are at least ``dead_time_bins`` bins apart (``dead_time_bins - 1`` bins
-    are blocked). Dead time carries across cycle boundaries, so values above ``n_tbins`` are supported.
-    With ``dead_time_bins == 0`` every photon is detected, so a bin holding several photons yields
-    several detections; with ``dead_time_bins >= 1`` a bin yields at most one detection.
-    Photons are drawn sparsely below one mean photon per bin and as a dense per-cell table
-    above it; both are exact.
+    Dead-time convention: a detection in bin :math:`g` re-arms the receiver at bin
+    :math:`g + d`, with :math:`d` the dead time in bins, so consecutive detections are at least
+    :math:`d` bins apart (:math:`d - 1` bins are blocked). Dead time carries across cycle
+    boundaries, so :math:`d > n_\mathrm{tbins}` is supported. With :math:`d = 0` every photon is
+    detected, so a bin holding several photons yields several detections; with :math:`d \ge 1` a
+    bin yields at most one detection. Photons are drawn sparsely below one mean photon per bin
+    and as a dense per-cell table above it; both are exact.
 
     Args:
         phi_bar (torch.Tensor): 1-D mean photon arrival rate per time bin of a single pixel.
@@ -213,21 +213,31 @@ def timestamps_to_histogram(timestamps: Tensor, n_tbins: int, n_hist_bins: int |
 
 
 def forward_sync(phi_bar: Tensor) -> Tensor:
-    """Analytical single-pixel forward model (Coates) for synchronous operation.
+    r"""Analytical single-pixel forward model (Coates) for synchronous operation.
 
-    The receiver records only the first photon of each cycle, so bin ``k`` is detected with
-    probability ``exp(-sum_{j<k} phi_j) * (1 - exp(-phi_k))``: no photon arrived before ``k`` and
-    at least one arrives in ``k``. This is the exact expectation of the synchronous Monte-Carlo.
+    The receiver records only the first photon of each cycle [1]_, so bin :math:`k` is detected
+    with probability
+
+    .. math::
+
+        q_k = e^{-\sum_{j<k} \varphi_j} \left(1 - e^{-\varphi_k}\right),
+
+    i.e. no photon arrived before :math:`k` and at least one arrives in :math:`k`. This is the
+    exact expectation of the synchronous Monte-Carlo.
 
     Args:
         phi_bar (torch.Tensor): 1-D mean photon arrival rate per time bin of a single pixel.
 
     Returns:
         Detection probability per bin per laser cycle, float64, shape ``(n_tbins,)``. It sums to
-        the single-hit probability ``1 - exp(-sum(phi_bar))``.
+        the single-hit probability :math:`\sum_k q_k = 1 - e^{-\sum_k \varphi_k}`.
 
     Raises:
         ValueError: If ``phi_bar`` is not 1-D or contains a non-finite value.
+
+    References:
+        .. [1] `Coates (1968), "The correction for photon 'pile-up' in the measurement of
+                radiative lifetimes". <https://doi.org/10.1088/0022-3735/1/8/437>`_
     """
     if phi_bar.ndim != 1:
         raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
@@ -239,18 +249,30 @@ def forward_sync(phi_bar: Tensor) -> Tensor:
 
 
 def forward_free_running(phi_bar: Tensor, dead_time_bins: int) -> Tensor:
-    """Analytical single-pixel forward model for free-running operation with non-paralyzable dead time.
+    r"""Analytical single-pixel forward model for free-running operation with non-paralyzable dead time [2]_.
 
-    Models the same bin-discretized process as the Monte-Carlo: a bin is occupied with probability
-    ``p_k = 1 - exp(-phi_k)``, and a detection in bin ``g`` re-arms the receiver at ``g + dead_time_bins``
-    (dead time carries across cycle boundaries). The receiver state is the number of bins left until
-    re-arm, a Markov chain on ``dead_time_bins`` states. The chain's one-cycle transition matrix is
-    built exactly, its stationary distribution is solved for, and the detection probability of every
-    bin follows from propagating that distribution through one cycle. The result is the exact
-    steady-state expectation of the Monte-Carlo; it ignores the initial (armed) start-up transient.
-    Cost is ``O(n_tbins * dead_time_bins**2)``.
+    Models the same bin-discretized process as the Monte-Carlo: bin :math:`k` is occupied with
+    probability
 
-    With ``dead_time_bins == 0`` every photon is detected, so the result is ``phi_bar`` itself.
+    .. math::
+
+        p_k = 1 - e^{-\varphi_k},
+
+    and a detection in bin :math:`g` re-arms the receiver at :math:`g + d` (dead time carries
+    across cycle boundaries). The receiver state is the number of bins left until re-arm, a
+    Markov chain on :math:`d` states. The chain's one-cycle transition matrix :math:`T` is built
+    exactly, its stationary distribution :math:`\pi` is solved from
+
+    .. math::
+
+        \pi T = \pi, \qquad \sum_r \pi_r = 1,
+
+    and the per-bin detection probability :math:`q_k = \pi_0 p_k` follows from propagating
+    :math:`\pi` through one cycle. The result is the exact steady-state expectation of the
+    Monte-Carlo; it ignores the initial (armed) start-up transient. Cost is
+    :math:`O(n_\mathrm{tbins}\,d^2)`.
+
+    With :math:`d = 0` every photon is detected, so the result is ``phi_bar`` itself.
 
     Args:
         phi_bar (torch.Tensor): 1-D mean photon arrival rate per time bin of a single pixel.
@@ -262,6 +284,10 @@ def forward_free_running(phi_bar: Tensor, dead_time_bins: int) -> Tensor:
     Raises:
         ValueError: If ``phi_bar`` is not 1-D or contains a non-finite value, or ``dead_time_bins``
             is not a non-negative integer.
+
+    References:
+        .. [2] `Müller (1973), "Dead-time problems".
+                <https://doi.org/10.1016/0029-554X(73)90773-8>`_
     """
     if phi_bar.ndim != 1:
         raise ValueError(f"phi_bar must be 1-D (single pixel), got shape {tuple(phi_bar.shape)}")
