@@ -16,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from multiprocessing import Process
@@ -2832,26 +2833,37 @@ class BlenderService(rpyc.Service):
             paths[subpath] = path
         return paths
 
-    def _set_output_locations(self, frame: int) -> dict[str, Path]:
-        """Point outputs at ``frame`` and return the expected paths."""
+    def _set_output_locations(self, frame: int, *, staging_root: Path | None = None) -> None:
+        """Point outputs at ``frame``.
+
+        ``staging_root`` redirects writes into a per-frame staging directory. In that
+        mode ``slot.name`` is deliberately left unchanged: Blender versions differ in
+        how they expand it, and the staged file is renamed to the canonical path later.
+        Only its extension is used when computing that final path.
+
+        Final paths are computed separately by :meth:`_frame_output_paths`.
+        """
         folder_index, frame_index = self._frame_indices(frame)
+        output_root = staging_root or self.root_path
 
         for subpath, (node, slot, *_) in self._outputs.items():
+            leaf = str(frame) if staging_root is not None else folder_index
+            target = output_root / subpath / leaf
+            target.mkdir(parents=True, exist_ok=True)
             if subpath == "composites":
-                target = self.root_path / subpath / folder_index
-                self.scene.render.filepath = str(target / frame_index)
+                suffix = os.sep if staging_root is not None else os.sep + frame_index
+                self.scene.render.filepath = str(target) + suffix
             else:
-                target = self.root_path / subpath / folder_index
                 if bpy.app.version >= (5, 0, 0):
                     node.directory = str(target)
                 else:
                     node.base_path = str(target)
-                slot.name = f"{frame_index}{Path(slot.name).suffix}"
+                if staging_root is None:
+                    slot.name = f"{frame_index}{Path(slot.name).suffix}"
 
-        paths = self._frame_output_paths(frame)
-        for path in paths.values():
-            path.parent.mkdir(parents=True, exist_ok=True)
-        return paths
+        if staging_root is None:
+            for path in self._frame_output_paths(frame).values():
+                path.parent.mkdir(parents=True, exist_ok=True)
 
     def _save_frame_metadata(self, frame: int) -> None:
         paths = self._frame_output_paths(frame)
@@ -2861,6 +2873,63 @@ class BlenderService(rpyc.Service):
             camera_info=self.exposed_camera_info(),
             index=frame,
         )
+
+    @contextmanager
+    def _temporary_scene_range(self, start: int, end: int, step: int) -> Iterator[None]:
+        """Temporarily set the scene frame range."""
+        original = self.scene.frame_start, self.scene.frame_end, self.scene.frame_step
+        self.scene.frame_start, self.scene.frame_end, self.scene.frame_step = start, end, step
+        try:
+            yield
+        finally:
+            self.scene.frame_start, self.scene.frame_end, self.scene.frame_step = original
+
+    def _render_batch(
+        self, frame_start: int, frame_end: int, frame_step: int, update_fn: UpdateFn | None = None
+    ) -> None:
+        """Render one contiguous run through Blender's animation loop.
+
+        Outputs go to per-frame staging directories because Blender versions differ in
+        how they expand file-output filenames. Each frame is renamed to the canonical
+        dataset path in ``render_post``; the next frame's directory is staged there too.
+        """
+        self.root_path.mkdir(parents=True, exist_ok=True)
+        with (
+            self._temporary_scene_range(frame_start, frame_end, frame_step),
+            tempfile.TemporaryDirectory(prefix=".visionsim-batch-", dir=self.root_path) as staging,
+        ):
+            staging_root = Path(staging)
+            self._set_output_locations(frame_start, staging_root=staging_root)
+
+            def _post(scene: bpy.types.Scene, *_: Any) -> None:
+                # The render loop may not have flushed the frame's depsgraph by the
+                # time post-render handlers run; refresh before reading the camera.
+                bpy.context.view_layer.update()
+                current = scene.frame_current
+
+                for subpath, final_path in self._frame_output_paths(current).items():
+                    # Staging is one file per output per frame; anything else is ambiguous.
+                    source_dir = staging_root / subpath / str(current)
+                    sources = [path for path in source_dir.glob("*") if path.is_file()]
+                    if len(sources) != 1:
+                        raise RuntimeError(
+                            f"Expected one staged output for '{subpath}' at frame {current}, "
+                            f"found {len(sources)} in {source_dir}."
+                        )
+                    (source,) = sources
+                    final_path.parent.mkdir(parents=True, exist_ok=True)
+                    source.replace(final_path)
+                self._save_frame_metadata(current)
+
+                if update_fn is not None:
+                    update_fn(advance=1)
+                if current + frame_step <= frame_end:
+                    self._set_output_locations(current + frame_step, staging_root=staging_root)
+
+            with ExitStack() as stack:
+                bpy.app.handlers.render_post.append(_post)
+                stack.callback(bpy.app.handlers.render_post.remove, _post)
+                bpy.ops.render.render(animation=True)
 
     @require_initialized_service
     def exposed_render_current_frame(self, allow_skips=True, dry_run=False) -> None:
@@ -2879,7 +2948,8 @@ class BlenderService(rpyc.Service):
         frame = self.scene.frame_current
         folder_index, frame_index = self._frame_indices(frame)
         self._warn_if_no_outputs()
-        paths = self._set_output_locations(frame)
+        self._set_output_locations(frame)
+        paths = self._frame_output_paths(frame)
 
         if not dry_run:  # noqa: SIM102
             # Render frame(s), skip the render iff all files exist and `allow_skips`
@@ -3012,6 +3082,31 @@ class BlenderService(rpyc.Service):
                 f"#{self.scene.frame_end} (with step={self.scene.frame_step}), but you requested "
                 f"some frames between #{frame_start} and to #{frame_end} to be rendered.\n"
             )
+
+        ordered = sorted(frame_numbers)
+        # include_thermal() sets _thermal_radiance; prepare_thermal/transient can
+        # also require the per-frame path without registering a radiance output.
+        has_thermal = (
+            self._thermal_radiance is not None
+            or self._thermal_transient is not None
+            or self._thermal_atlas_plan is not None
+        )
+        if not dry_run and not has_thermal and len(ordered) > 1:
+            # Batch only a single arithmetic run; mixed steps use the per-frame path.
+            first_step = ordered[1] - ordered[0]
+            is_contiguous = first_step > 0 and all(
+                right - left == first_step for left, right in itertools.pairwise(ordered)
+            )
+            # Leave existing files to the per-frame path so its skip and metadata
+            # semantics are preserved.
+            skip_existing = allow_skips and any(
+                paths and all(path.exists() for path in paths.values())
+                for paths in (self._frame_output_paths(frame) for frame in ordered)
+            )
+            if is_contiguous and not skip_existing:
+                self._warn_if_no_outputs()
+                self._render_batch(ordered[0], ordered[-1], first_step, update_fn=update_fn)
+                return
 
         # If we request to render frames outside the nominal animation range,
         # blender will just wrap around and go back to that range. As a workaround,

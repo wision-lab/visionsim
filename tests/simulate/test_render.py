@@ -232,6 +232,78 @@ def test_metadata_roundtrip_from_db(cube_dataset):
         json_path.unlink()
 
 
+def test_batch_render_matches_still(tmp_path, executable):
+    """A multi-frame animation batch writes the same frame and metadata as a still."""
+    scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+    batch_root = tmp_path / "batch"
+    still_root = tmp_path / "still"
+
+    def prepare(client, root: Path) -> None:
+        client.initialize(scene.resolve(), root.resolve())
+        client.set_resolution(32, 32)
+        client.move_keyframes(scale=1 / 5)
+        client.set_animation_range(10, 12)
+        client.cycles_settings(device_type="cpu", use_cpu=True, max_samples=1, use_denoising=False)
+        client.include_composites()
+        client.include_frames()
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        prepare(client, batch_root)
+        client.render_animation(frame_start=10, frame_end=11, allow_skips=False)
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        prepare(client, still_root)
+        client.render_frame(11, allow_skips=False)
+
+    frame_name = f"{11:0{INDEX_PADDING}}.png"
+    batch_frame = batch_root / "frames" / "0000" / frame_name
+    still_frame = still_root / "frames" / "0000" / frame_name
+    batch_composite = batch_root / "composites" / "0000" / frame_name
+    still_composite = still_root / "composites" / "0000" / frame_name
+    assert batch_frame.exists()
+    assert still_frame.exists()
+    assert batch_composite.exists()
+    assert still_composite.exists()
+    for batch_image_path, still_image_path in (
+        (batch_frame, still_frame),
+        (batch_composite, still_composite),
+    ):
+        diff = np.abs(
+            imageio.v3.imread(batch_image_path).astype(int)
+            - imageio.v3.imread(still_image_path).astype(int)
+        )
+        assert diff.max() <= 2
+        assert diff.mean() < 0.01
+
+    batch_meta = Metadata.load(batch_root / "frames" / "transforms.db")
+    still_meta = Metadata.load(still_root / "frames" / "transforms.db")
+    assert len(batch_meta.frames) == 2
+    assert len(still_meta.frames) == 1
+    batch_frame_meta = next(frame for frame in batch_meta.frames if frame.file_path.name == batch_frame.name)
+    still_frame_meta = still_meta.frames[0]
+    assert batch_frame_meta.file_path == still_frame_meta.file_path
+    assert np.allclose(batch_frame_meta.transform_matrix, still_frame_meta.transform_matrix)
+
+
+def test_batch_render_crosses_subfolder(tmp_path, executable):
+    """Batched output directories advance correctly at the 999 -> 1000 boundary."""
+    scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmp_path.resolve())
+        client.set_resolution(16, 16)
+        client.set_animation_range(999, 1002)
+        client.cycles_settings(device_type="cpu", use_cpu=True, max_samples=1, use_denoising=False)
+        client.include_frames()
+        client.render_animation(frame_start=999, frame_end=1001, allow_skips=False)
+
+    frames = tmp_path / "frames"
+    assert (frames / "0000" / "999.png").exists()
+    assert (frames / "0001" / "000.png").exists()
+    assert (frames / "0001" / "001.png").exists()
+    paths = {frame.file_path for frame in Metadata.load(frames / "transforms.db").frames}
+    assert paths == {Path("0000/999.png"), Path("0001/000.png"), Path("0001/001.png")}
+
+
 def test_render_thermal(tmp_path_factory, executable):
     """End-to-end thermal render gate (M1 acceptance).
 
