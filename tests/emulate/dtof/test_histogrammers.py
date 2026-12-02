@@ -15,7 +15,8 @@ import torch
 
 from tests.emulate.dtof import N_TBINS, make_generator
 from visionsim.emulate.dtof.histogrammers import (
-    _sample_occupied_cells,
+    _sample_arrivals_dense,
+    _sample_arrivals_sparse,
     forward_free_running,
     forward_sync,
     simulate_ewh,
@@ -29,19 +30,26 @@ P_MIN = 1e-3  # floor on chi-square p-values
 N_PULSES = 10_000
 
 
-# ──────── Stage 2: utilities and Monte-Carlo behavior ────────
-
-
 def test_occupied_cells_shape_and_range():
     phi = torch.zeros(N_TBINS)
     phi[10] = 2.0
-    cells, counts = _sample_occupied_cells(phi, 50, generator=make_generator())
+    cells, counts = _sample_arrivals_sparse(phi, 50, generator=make_generator())
     assert cells.dtype == counts.dtype == torch.int64
     assert (counts > 0).all() and (cells.diff() > 0).all()  # sorted, unique, non-empty cells
     assert cells.max() < 50 * N_TBINS
     # A zero-rate bin never receives photons.
     assert (cells % N_TBINS == 10).all()
-    assert all(t.numel() == 0 for t in _sample_occupied_cells(torch.zeros(N_TBINS), 50))
+    assert all(t.numel() == 0 for t in _sample_arrivals_sparse(torch.zeros(N_TBINS), 50))
+
+
+def test_dense_sampler_occupied_contract():
+    phi = torch.full((16,), 2.0)
+    cells, counts = _sample_arrivals_dense(phi, 50, generator=make_generator(21))
+    assert cells.dtype == counts.dtype == torch.int64
+    assert (counts > 0).all() and (cells.diff() > 0).all()
+    assert cells.max() < 50 * 16
+    again, again_counts = _sample_arrivals_dense(phi, 50, generator=make_generator(21))
+    assert torch.equal(cells, again) and torch.equal(counts, again_counts)
 
 
 def test_timestamps_validation_and_zero_rate():
@@ -54,6 +62,10 @@ def test_timestamps_validation_and_zero_rate():
         simulate_photon_timestamps(phi, 10, dead_time_bins=-1)
     with pytest.raises(ValueError, match="dead_time_bins"):
         simulate_photon_timestamps(phi, 10, dead_time_bins=1.5)
+    with pytest.raises(ValueError, match="finite"):
+        simulate_photon_timestamps(torch.tensor([float("nan")]), 10)
+    with pytest.raises(ValueError, match="finite"):
+        simulate_ewh(torch.tensor([float("nan")]), n_pulses=10)
     assert simulate_photon_timestamps(phi, 10, generator=make_generator()).shape == (0, 2)
 
 
@@ -76,7 +88,7 @@ def test_sync_ignores_dead_time():
 def test_free_running_no_dead_time_detects_every_arrival():
     phi = torch.full((N_TBINS,), 0.5)
     ts = simulate_photon_timestamps(phi, 300, dead_time_bins=0, generator=make_generator(7))
-    _, counts = _sample_occupied_cells(phi, 300, generator=make_generator(7))
+    _, counts = _sample_arrivals_sparse(phi, 300, generator=make_generator(7))
     assert ts.shape[0] == counts.sum()
 
 
@@ -108,9 +120,6 @@ def test_ewh_rebin_preserves_counts():
     rebinned = simulate_ewh(phi, n_pulses=200, n_bins=N_TBINS // 4, dead_time_bins=4, generator=make_generator(8))
     assert full.shape == (N_TBINS,) and rebinned.shape == (N_TBINS // 4,)
     assert full.sum() == rebinned.sum()
-
-
-# ──────── Stage 2: Monte-Carlo against independent ground truth ────────
 
 
 def _coates(phi: np.ndarray) -> np.ndarray:
@@ -174,9 +183,6 @@ def test_dead_time_convention_exact_spacing(dead_time):
     assert (dim[:, 0] * N_TBINS + dim[:, 1]).diff().min() >= dead_time
 
 
-# ──────── Stage 3a: single-pixel synchronous forward model ────────
-
-
 def test_sync_forward_impulse_detection_probability():
     phi = torch.zeros(N_TBINS, dtype=torch.float64)  # float64 so 0.7 is exact
     phi[5] = 0.7
@@ -208,6 +214,8 @@ def test_sync_forward_matches_independent_coates_and_validates():
     assert forward_sync(torch.zeros(N_TBINS)).sum() == 0
     with pytest.raises(ValueError, match="1-D"):
         forward_sync(phi[None])
+    with pytest.raises(ValueError, match="finite"):
+        forward_sync(torch.tensor([float("nan")]))
 
 
 @pytest.mark.parametrize("shape", ["flat-low", "flat-high", "spike"])
@@ -220,9 +228,6 @@ def test_mc_sync_matches_forward_sync(shape):
     ts = simulate_photon_timestamps(phi, N_PULSES, free_running=False, generator=make_generator(11))
     counts = np.bincount(ts[:, 1].numpy(), minlength=N_TBINS)
     assert _chi_square_p(counts, forward_sync(phi).numpy(), N_PULSES) > P_MIN
-
-
-# ──────── Stage 3b: single-pixel free-running forward model ────────
 
 
 def _flat(phi: float) -> torch.Tensor:
@@ -266,6 +271,8 @@ def test_free_running_forward_suppresses_rate_and_handles_edges():
         forward_free_running(phi, -1)
     with pytest.raises(ValueError, match="dead_time_bins"):
         forward_free_running(phi, 2.5)
+    with pytest.raises(ValueError, match="finite"):
+        forward_free_running(torch.tensor([float("inf")]), 4)
 
 
 def _mc_free_running_counts(phi, dead_time, n_replicas=30, n_pulses=3000, warmup=10):
@@ -282,10 +289,10 @@ def _mc_free_running_counts(phi, dead_time, n_replicas=30, n_pulses=3000, warmup
 
 @pytest.mark.parametrize(
     ("shape", "dead_time"),
-    [("flat", 5), ("flat", 100), ("spike", 12), ("spike", 64), ("bright", 20)],
+    [("flat", 5), ("flat", 100), ("spike", 12), ("spike", 64), ("bright", 20), ("saturated", 10)],
 )
 def test_mc_free_running_matches_forward_free_running(shape, dead_time):
-    phi = _flat({"flat": 0.05, "spike": 0.05, "bright": 0.5}[shape])
+    phi = _flat({"flat": 0.05, "spike": 0.05, "bright": 0.5, "saturated": 2.0}[shape])
     if shape == "spike":
         phi[20] += 0.5
     counts, n_cycles = _mc_free_running_counts(phi, dead_time)

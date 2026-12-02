@@ -12,7 +12,7 @@ import scipy.constants
 import torch
 from torch import Tensor
 
-from visionsim.emulate.dtof.histogrammers import forward_free_running, forward_sync, simulate_ewh
+from visionsim.emulate.dtof.histogrammers import _check_dead_time_bins, forward_free_running, forward_sync, simulate_ewh
 
 DtoFModel = Literal["mc", "forward"]
 
@@ -198,11 +198,11 @@ def calculate_transients(
 
     Args:
         depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
-        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance in ``[0, 1]``, same shape
-            as ``depths``.
-        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
-            positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
-            Defaults to none (uniform ambient).
+        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance (or gain), finite and
+            non-negative, same shape as ``depths``.
+        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights,
+            finite and non-negative with a positive mean, same shape as ``depths``, or a single
+            positive scalar for the whole scene. Defaults to none (uniform ambient).
         n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
             Defaults to none (derived from ``span / bin_width``, which must divide evenly).
         bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
@@ -228,8 +228,10 @@ def calculate_transients(
 
     Raises:
         ValueError: If ``depths`` is not at least 1-D, ``albedos`` or ``ambient`` does not
-            match its shape, ``pulse_width`` is negative or shorter than one time bin, ``ambient`` has non-positive mean, the photon rates are negative,
-            or the geometry is under-specified or contradictory.
+            match its shape, ``albedos`` or ``ambient`` contains a negative or non-finite value,
+            ``ambient`` has non-positive mean, ``pulse_width`` is negative or shorter than one
+            time bin, the photon rates are non-finite, or the geometry is under-specified or
+            contradictory.
     """
     depths = torch.as_tensor(depths, dtype=torch.float32)
     albedos = torch.as_tensor(albedos, dtype=torch.float32)
@@ -239,6 +241,8 @@ def calculate_transients(
         raise ValueError(
             f"albedos and depths must have the same shape, got {tuple(albedos.shape)} and {tuple(depths.shape)}"
         )
+    if not torch.isfinite(albedos).all() or (albedos < 0).any():
+        raise ValueError("albedos must be finite and non-negative")
     if signal_photons < 0 or ambient_photons < 0:
         raise ValueError(
             f"signal_photons and ambient_photons must be non-negative, got {signal_photons!r} and {ambient_photons!r}"
@@ -273,6 +277,8 @@ def calculate_transients(
             raise ValueError(
                 f"ambient and depths must have the same shape, got {tuple(ambient_map.shape)} and {tuple(depths.shape)}"
             )
+        if not torch.isfinite(ambient_map).all() or (ambient_map < 0).any():
+            raise ValueError("ambient must be finite and non-negative")
         if float(ambient_map.mean()) <= 0:
             raise ValueError("ambient must have a positive mean")
         weights = ambient_map / ambient_map.mean()
@@ -288,7 +294,6 @@ def calculate_transients(
     transient_idx = (torch.remainder(depths - min_depth, span) * (n_tbins / span)).floor().to(torch.int64)
     transient_idx = transient_idx.clamp(max=n_tbins - 1)
 
-    # Signal: one rate bin at the depth bin, with inverse-square falloff relative to reference_depth.
     transients = torch.zeros(depths.shape[0], n_tbins, dtype=torch.float32)
     rows = torch.nonzero(valid).squeeze(-1)
     signal = signal_photons * albedos[valid]
@@ -300,7 +305,10 @@ def calculate_transients(
     # Ambient: ambient_photons per cycle spread flat across the period.
     transients += (ambient_photons * weights / n_tbins).unsqueeze(1)
     # Convert the pulse FWHM from seconds to bins: one bin lasts period / n_tbins.
-    return apply_irf(transients, pulse_width * n_tbins / period)
+    transients = apply_irf(transients, pulse_width * n_tbins / period)
+    if not torch.isfinite(transients).all():
+        raise ValueError("photon rates must be finite")
+    return transients
 
 
 def emulate_dtof(
@@ -339,11 +347,11 @@ def emulate_dtof(
 
     Args:
         depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
-        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance in ``[0, 1]``, same shape
-            as ``depths``.
-        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights of
-            positive mean, same shape as ``depths``, or a single positive scalar for the whole scene.
-            Defaults to none (uniform ambient).
+        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance (or gain), finite and
+            non-negative, same shape as ``depths``.
+        ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights,
+            finite and non-negative with a positive mean, same shape as ``depths``, or a single
+            positive scalar for the whole scene. Defaults to none (uniform ambient).
         n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
             Defaults to none (derived from ``span / bin_width``, which must divide evenly).
         bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
@@ -358,40 +366,52 @@ def emulate_dtof(
         ambient_photons (float, optional): Scene-average ambient photons per cycle. Defaults to 4.0.
         reference_depth (float, optional): Depth in metres at which ``signal_photons`` is defined;
             signal falls off as the inverse square of depth. None disables it. Defaults to 1.0.
-        n_pulses (int, optional): Number of laser cycles per frame. Defaults to 1000.
-        n_bins (int, optional): Number of EWH bins; must divide ``n_tbins``. Defaults to none
-            (use ``n_tbins``).
+        n_pulses (int, optional): Number of laser cycles per frame; a positive integer.
+            Defaults to 1000.
+        n_bins (int, optional): Number of EWH bins; a positive integer no larger than
+            ``n_tbins`` that divides it. Defaults to none (use ``n_tbins``).
         dead_time_bins (int, optional): Non-paralyzable dead time in time bins, free-running
             only. Defaults to 10.
         free_running (bool, optional): Free-running (True) or synchronous single-hit (False)
             operation. Defaults to True.
-        model (DtoFModel, optional): Readout model, per-cycle Monte-Carlo (``"mc"``) or
-            single-pass analytical (``"forward"``). Defaults to ``"mc"``.
+        model (DtoFModel, optional): Readout model, per-cycle Monte-Carlo (``"mc"``) or the
+            analytical steady-state expectation (``"forward"``). ``"mc"`` simulates each frame
+            with the receiver armed at start (able to detect; it is disarmed for
+            ``dead_time_bins`` after every detection). ``"forward"`` returns the stationary
+            expectation: the detection probability averaged over the receiver's long-run
+            re-arm state, i.e. as if the detector had been running before the frame. The two
+            differ slightly until the receiver has detected once (largest when ``n_pulses`` is
+            comparable to one detection interval, negligible for realistic frames). Defaults
+            to ``"mc"``.
         pulse_width (float, optional): Laser pulse full width at half maximum, in seconds
             (``1e-9`` is 1 ns); zero skips pulse shaping. Defaults to 0.0.
         generator (torch.Generator, optional): Seeded CPU generator for ``"mc"``. Defaults to
             none (fresh entropy).
 
     Returns:
-        EWH photon counts of shape ``(*spatial, n_bins)``: realized counts for ``"mc"``, expected
-        counts for ``"forward"``.
+        EWH photon counts of shape ``(*spatial, n_bins)``: realized counts for ``"mc"``,
+        steady-state expected counts for ``"forward"``.
 
     Raises:
-        ValueError: If ``model`` is unknown, ``n_pulses`` is not positive, ``dead_time_bins``
-            is not a non-negative integer, ``n_tbins`` is not an exact multiple of ``n_bins``,
-            or the geometry is under-specified or contradictory.
+        ValueError: If ``model`` is unknown, ``n_pulses`` is not a positive integer, ``n_bins``
+            is not an integer in ``[1, n_tbins]``, ``dead_time_bins`` is not a non-negative
+            integer, ``n_tbins`` is not an exact multiple of ``n_bins``,
+            :func:`calculate_transients` rejects the scene, or the geometry is under-specified
+            or contradictory.
     """
     if model not in ("mc", "forward"):
         raise ValueError(f"model must be one of 'mc' or 'forward', got {model!r}")
-    if n_pulses <= 0:
-        raise ValueError(f"n_pulses must be > 0, got {n_pulses}")
-    if int(dead_time_bins) != dead_time_bins or dead_time_bins < 0:
-        raise ValueError(f"dead_time_bins must be a non-negative integer, got {dead_time_bins!r}")
-    dead_time_bins = int(dead_time_bins)
+    if int(n_pulses) != n_pulses or n_pulses <= 0:
+        raise ValueError(f"n_pulses must be a positive integer, got {n_pulses!r}")
+    n_pulses = int(n_pulses)
+    dead_time_bins = _check_dead_time_bins(dead_time_bins)
     n_tbins, _bin_width, min_depth, max_depth, _period = _resolve_tof_geometry(
         n_tbins=n_tbins, bin_width=bin_width, min_depth=min_depth, max_depth=max_depth, period=period
     )
     n_bins = n_tbins if n_bins is None else n_bins
+    if int(n_bins) != n_bins or not 1 <= n_bins <= n_tbins:
+        raise ValueError(f"n_bins must be an integer in [1, {n_tbins}], got {n_bins!r}")
+    n_bins = int(n_bins)
     if n_tbins % n_bins != 0:
         raise ValueError(f"n_tbins ({n_tbins}) must be an exact multiple of n_bins ({n_bins})")
 

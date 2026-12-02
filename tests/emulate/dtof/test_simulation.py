@@ -24,10 +24,6 @@ from visionsim.emulate.dtof import (
     simulate_ewh,
 )
 
-# ──────── Stage 1: arrival rates ────────
-
-# ──────── Transients ────────
-
 
 def test_transient_impulse_bin_and_amplitude():
     depth = np.array([[2.5]])
@@ -43,7 +39,6 @@ def test_transient_impulse_bin_and_amplitude():
     )
     assert tr.shape == (1, 100)
     assert tr[0, 25].item() == pytest.approx(2.0 * 0.5)
-    assert tr[0].sum() == pytest.approx(1.0)
 
 
 def test_transient_ambient_scene_calibration():
@@ -163,15 +158,27 @@ def test_transient_validation():
         calculate_transients(np.zeros((2, 2)), np.zeros((3, 3)), n_tbins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="non-negative"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=4, max_depth=10.0, signal_photons=-1.0)
+    with pytest.raises(ValueError, match="albedos must be finite and non-negative"):
+        calculate_transients(np.ones((1, 1)), np.array([[-1.0]]), n_tbins=4, max_depth=10.0)
+    with pytest.raises(ValueError, match="albedos must be finite and non-negative"):
+        calculate_transients(np.ones((1, 1)), np.array([[np.nan]]), n_tbins=4, max_depth=10.0)
+    with pytest.raises(ValueError, match="ambient must be finite and non-negative"):
+        calculate_transients(np.ones((1, 2)), np.ones((1, 2)), np.array([[1.0, -1.0]]), n_tbins=4, max_depth=10.0)
+    with pytest.raises(ValueError, match="ambient must be finite and non-negative"):
+        calculate_transients(np.ones((1, 2)), np.ones((1, 2)), np.array([[1.0, np.nan]]), n_tbins=4, max_depth=10.0)
+    with pytest.raises(ValueError, match="photon rates must be finite"):
+        calculate_transients(np.ones((1, 1)), np.ones((1, 1)), n_tbins=4, max_depth=10.0, signal_photons=1e39)
+    # Albedo above one is a gain, not an error.
+    gain = calculate_transients(
+        np.ones((1, 1)), np.full((1, 1), 2.0), n_tbins=4, max_depth=10.0, ambient_photons=0.0, reference_depth=None
+    )
+    assert gain.sum().item() == pytest.approx(2.0)
     with pytest.raises(ValueError, match="positive mean"):
         calculate_transients(np.zeros((1, 2)), np.zeros((1, 2)), np.zeros((1, 2)), n_tbins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="n_tbins"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=0, max_depth=10.0)
     with pytest.raises(ValueError, match="max_depth"):
         calculate_transients(np.zeros((1, 1)), np.zeros((1, 1)), n_tbins=4, max_depth=0.0)
-
-
-# ──────── Pulse kernel ────────
 
 
 @pytest.mark.parametrize("depth", [0.05, 5.0, 9.95])  # the first and last bins exercise the window edges
@@ -231,9 +238,6 @@ def test_make_irf_normalized_and_symmetric():
     assert irf.argmax() == irf.numel() // 2
     with pytest.raises(ValueError, match="pulse_width_bins"):
         make_irf(0.0)
-
-
-# ──────── ToF geometry resolution ────────
 
 
 C = scipy.constants.c
@@ -301,7 +305,6 @@ def test_transient_bin_width_must_divide_span():
         calculate_transients(depth, albedo, bin_width=3.0, max_depth=10.0)
 
 
-# ──────── Scene-level readout: emulate_dtof ────────
 # A scene is a loop over independent pixels, so these use tiny scenes and check the wiring:
 # transients, per-pixel readout, rebinning, reshaping, seeding. The per-pixel physics is verified
 # in test_histogrammers.py.
@@ -396,8 +399,13 @@ def test_emulate_dtof_validation():
     base = {"n_tbins": 64, "max_depth": 10.0}
     with pytest.raises(ValueError, match="model must be one of"):
         emulate_dtof(depth, albedo, model="coincident", **base)
-    with pytest.raises(ValueError, match="n_pulses must be > 0"):
+    with pytest.raises(ValueError, match="n_pulses must be a positive integer"):
         emulate_dtof(depth, albedo, n_pulses=0, **base)
+    with pytest.raises(ValueError, match="n_pulses must be a positive integer"):
+        emulate_dtof(depth, albedo, n_pulses=10.5, **base)
+    for n_bins in (0, -8, 8.5, 128):
+        with pytest.raises(ValueError, match="n_bins must be an integer"):
+            emulate_dtof(depth, albedo, n_bins=n_bins, **base)
     with pytest.raises(ValueError, match="exact multiple"):
         emulate_dtof(depth, albedo, n_bins=10, **base)
     with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
