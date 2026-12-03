@@ -88,6 +88,75 @@ def test_transient_depth_wraps_over_max_depth():
     assert tr[0].sum() == pytest.approx(1.0)
 
 
+def test_transient_gated_window_records_only_window():
+    depth = np.array([[3.0, 13.0, 21.0, 22.0]])
+    albedo = np.ones((1, 4))
+    tr = calculate_transients(
+        depth,
+        albedo,
+        n_tbins=10,
+        min_depth=2.0,
+        max_depth=12.0,
+        period=PERIOD_20M,
+        signal_photons=1.0,
+        ambient_photons=0.0,
+        reference_depth=None,
+    )
+    # Gate covers 2-12 m of a 20 m unambiguous range: the 3 m return lands in bin 1 and the
+    # 22 m return aliases back to 2 m; 13 m and 21 m fall outside the gate and are dropped.
+    assert tr.shape == (4, 10)
+    assert tr[0, 1].item() == pytest.approx(1.0)
+    assert tr[1].sum().item() == 0
+    assert tr[2].sum().item() == 0
+    assert tr[3, 0].item() == pytest.approx(1.0)
+
+
+def test_transient_gated_window_records_ambient_fraction():
+    depth = np.full((1, 1), 5.0)
+    tr = calculate_transients(
+        depth,
+        np.zeros((1, 1)),
+        n_tbins=10,
+        min_depth=2.0,
+        max_depth=12.0,
+        period=PERIOD_20M,
+        signal_photons=0.0,
+        ambient_photons=4.0,
+    )
+    # Ten of twenty period bins are inside the gate.
+    assert tr[0, 0].item() == pytest.approx(0.2)
+    assert tr.sum().item() == pytest.approx(2.0)
+
+
+def test_transient_gated_window_pulse_crosses_gate_edges():
+    bin_time = 2 * 1.0 / C
+    tr = calculate_transients(
+        np.array([[1.0, 12.0]]),
+        np.ones((1, 2)),
+        n_tbins=10,
+        min_depth=2.0,
+        max_depth=12.0,
+        period=PERIOD_20M,
+        signal_photons=1.0,
+        ambient_photons=0.0,
+        reference_depth=None,
+        pulse_width=4 * bin_time,
+    )
+    # 1 m sits one period bin before the gate start and 12 m one bin past its end; the pulse
+    # tails reach into the gate without the bulk of the energy being recorded.
+    assert tr[0, 0].item() > 0 and 0 < tr[0].sum().item() < 1.0
+    assert tr[1, -1].item() > 0 and 0 < tr[1].sum().item() < 1.0
+
+
+def test_transient_gated_window_validates_geometry():
+    depth, albedo = np.array([2.5]), np.array([1.0])
+    with pytest.raises(ValueError, match="exceeds the unambiguous range"):
+        calculate_transients(depth, albedo, n_tbins=10, max_depth=15.0, period=2 * 10.0 / C)
+    with pytest.raises(ValueError, match="must be an integer"):
+        # 20 m of unambiguous range does not tile into 3 m bins.
+        calculate_transients(depth, albedo, n_tbins=3, bin_width=3.0, max_depth=9.0, period=PERIOD_20M)
+
+
 def test_transient_nonfinite_depth_is_ambient_only():
     depth = np.array([[np.inf, 0.0, -1.0]])
     albedo = np.ones((1, 3))
@@ -242,6 +311,7 @@ def test_make_irf_normalized_and_symmetric():
 
 C = scipy.constants.c
 PERIOD_10M = 2 * 10.0 / C  # spans 10 m of round-trip range
+PERIOD_20M = 2 * 20.0 / C  # spans 20 m of round-trip range
 
 
 def test_transient_period_derives_max_depth():
@@ -281,8 +351,8 @@ def test_transient_overconstrained_consistent_warns(caplog):
 def test_transient_overconstrained_inconsistent_raises():
     depth = np.array([[2.55]])
     albedo = np.array([[1.0]])
-    with pytest.raises(ValueError, match="give only one of them"):
-        calculate_transients(depth, albedo, n_tbins=10, max_depth=10.0, period=2 * 15.0 / C)
+    with pytest.raises(ValueError, match="exceeds the unambiguous range"):
+        calculate_transients(depth, albedo, n_tbins=10, max_depth=15.0, period=2 * 10.0 / C)
     with pytest.raises(ValueError, match="give only one of them"):
         calculate_transients(depth, albedo, n_tbins=10, bin_width=1.0, max_depth=11.0)
 
@@ -392,6 +462,29 @@ def test_emulate_dtof_mc_matches_forward_at_low_flux(free_running):
     fwd = emulate_dtof(depth, albedo, model="forward", **kwargs)
     assert mc.sum() == pytest.approx(fwd.sum(), rel=0.05)
     assert np.allclose(mc / mc.sum(), fwd / fwd.sum(), atol=0.02)
+
+
+def test_emulate_dtof_gated_window_drops_outside_returns():
+    depth = np.array([[3.0, 13.0]])
+    ewh = emulate_dtof(
+        depth,
+        np.ones((1, 2)),
+        n_tbins=10,
+        min_depth=2.0,
+        max_depth=12.0,
+        period=PERIOD_20M,
+        signal_photons=0.5,
+        ambient_photons=0.0,
+        reference_depth=None,
+        n_pulses=1000,
+        dead_time_bins=0,
+        model="forward",
+        pulse_width=0.0,
+    )
+    # The 3 m return lands in gate bin 1; 13 m aliases outside the 2-12 m gate and is dropped.
+    assert ewh.shape == (1, 2, 10)
+    assert ewh[0, 0, 1].item() == pytest.approx(500.0)
+    assert ewh[0, 1].sum().item() == 0
 
 
 def test_emulate_dtof_validation():

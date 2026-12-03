@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
@@ -15,6 +15,18 @@ from torch import Tensor
 from visionsim.emulate.dtof.histogrammers import _check_dead_time_bins, forward_free_running, forward_sync, simulate_ewh
 
 DtofModel = Literal["mc", "forward"]
+
+
+class _Geometry(NamedTuple):
+    """Resolved ToF grid: the histogram window and the full unambiguous-range bin count."""
+
+    n_tbins: int
+    bin_width: float
+    min_depth: float
+    max_depth: float
+    period: float
+    n_period: int
+
 
 logger = logging.getLogger(__name__)
 
@@ -56,16 +68,18 @@ def make_irf(pulse_width_bins: float = 1.0) -> Tensor:
 def apply_irf(transients: Tensor, pulse_width_bins: float) -> Tensor:
     r"""Convolve transients with a Gaussian laser pulse along the last (time) axis.
 
-    The transient is periodic in the laser period (late returns alias to early bins), so the
-    convolution is circular:
+    The transient spans one full unambiguous range (:math:`cT/2`), over which returns alias by
+    whole periods, so the convolution is circular:
 
     .. math::
 
         y_k = \sum_j w_j\, x_{(k - j + h) \bmod n},
 
     with :math:`h` the half-width of the kernel and :math:`n` the number of bins. Pulse energy
-    spilling past one end of the window re-enters at the other, so
-    :math:`\sum_k y_k = \sum_k x_k`; zero padding instead drops that energy at the window edges.
+    spilling past one end of the period re-enters at the other, so :math:`\sum_k y_k = \sum_k x_k`;
+    zero padding instead drops that energy at the edges. Callers modelling a gated histogram
+    window crop the shaped period afterwards, so pulses straddling the gate edges keep their
+    tails.
 
     Args:
         transients (torch.Tensor): Photon rates of shape ``(..., n_tbins)``.
@@ -93,30 +107,35 @@ def _resolve_tof_geometry(
     min_depth: float = 0.0,
     max_depth: float | None = None,
     period: float | None = None,
-) -> tuple[int, float, float, float, float]:
+) -> _Geometry:
     r"""Resolve the transient grid from any sufficient combination of geometry inputs.
 
-    The span is set by :math:`d_\mathrm{max} - d_\mathrm{min}`, by one full laser round trip
-    (:math:`cT/2` for period :math:`T`), or by :math:`n_\mathrm{tbins}\,\Delta` for bin width
-    :math:`\Delta`; it must agree across every given source. Any sufficient subset resolves the
-    rest. Redundant but consistent inputs log a warning; contradictory inputs raise.
+    The window span is set by :math:`d_\mathrm{max} - d_\mathrm{min}`, by one full laser round
+    trip (:math:`cT/2` for period :math:`T`), or by :math:`n_\mathrm{tbins}\,\Delta` for bin
+    width :math:`\Delta`. It may be narrower than the unambiguous range (a gated acquisition)
+    but never wider, and every given source must agree. Any sufficient subset resolves the rest.
+    Redundant but consistent inputs log a warning; contradictory inputs raise. The bin grid
+    tiles the unambiguous range exactly, so :math:`cT/2` is always an integer number of bins.
 
     Args:
         n_tbins (int, optional): Number of transient bins over the span. Defaults to none
             (derived from ``span / bin_width``, which must divide evenly).
         bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
-            window's end. Defaults to 0.0.
-        max_depth (float, optional): Depth past the last bin, in metres. Defaults to none
-            (:math:`d_\mathrm{min} + cT/2` when only ``period`` is given).
-        period (float, optional): Laser period in seconds, spanning :math:`cT/2` of
-            range. Defaults to none (:math:`2s/c` for span :math:`s`).
+        min_depth (float, optional): Depth of the first bin. Defaults to 0.0.
+        max_depth (float, optional): Depth past the last bin, in metres; may stop short of the
+            unambiguous range for a gated window. Defaults to none (:math:`d_\mathrm{min} + cT/2`
+            when only ``period`` is given).
+        period (float, optional): Laser period in seconds, spanning :math:`cT/2` of range.
+            Defaults to none (:math:`2s/c` for span :math:`s`, i.e. an ungated window).
 
     Returns:
-        Tuple of ``(n_tbins, bin_width, min_depth, max_depth, period)`` with every value resolved.
+        The resolved :class:`_Geometry`; ``n_period`` is the number of bins spanning the
+        unambiguous range.
 
     Raises:
-        ValueError: If no span or bin count can be derived, or given sources contradict.
+        ValueError: If no span or bin count can be derived, the span exceeds the unambiguous
+            range, the unambiguous range is not an integer number of bins, or given sources
+            contradict.
     """
     tol = 1e-6
     if n_tbins is not None and (int(n_tbins) != n_tbins or n_tbins <= 0):
@@ -136,12 +155,13 @@ def _resolve_tof_geometry(
         span = max_depth - min_depth
         if period is not None:
             period_span = scipy.constants.c * period / 2
-            if abs(span - period_span) > tol * max(span, period_span):
+            if span > period_span * (1 + tol):
                 raise ValueError(
-                    f"max_depth implies a span of {span!r} m but period implies {period_span!r} m; give only one of them"
+                    f"histogram span {span!r} m exceeds the unambiguous range {period_span!r} m implied by period"
                 )
-            # Over-constrained but consistent: the explicit range wins.
-            logger.warning("both max_depth and period given and consistent; using max_depth=%r", max_depth)
+            if abs(span - period_span) <= tol * period_span:
+                # Over-constrained but consistent: the explicit range wins.
+                logger.warning("both max_depth and period given and consistent; using max_depth=%r", max_depth)
     elif period is not None:
         span = scipy.constants.c * period / 2
         max_depth = min_depth + span
@@ -172,7 +192,96 @@ def _resolve_tof_geometry(
 
     if period is None:
         period = 2 * span / scipy.constants.c
-    return n_tbins, bin_width, min_depth, max_depth, period
+    n_period = scipy.constants.c * period / 2 / bin_width
+    if abs(n_period - round(n_period)) > tol * max(n_period, 1.0):
+        raise ValueError(f"the unambiguous range spans {n_period!r} bins of {bin_width!r} m; it must be an integer")
+    return _Geometry(n_tbins, bin_width, min_depth, max_depth, period, round(n_period))
+
+
+def _calculate_transients(
+    depths: Tensor | npt.NDArray,
+    albedos: Tensor | npt.NDArray,
+    ambient: Tensor | npt.NDArray | float | None,
+    geometry: _Geometry,
+    *,
+    signal_photons: float,
+    ambient_photons: float,
+    reference_depth: float | None,
+    pulse_width: float,
+) -> Tensor:
+    """Validate the scene, build rates over one unambiguous range, and crop to the window."""
+    depths = torch.as_tensor(depths, dtype=torch.float32)
+    albedos = torch.as_tensor(albedos, dtype=torch.float32)
+    if depths.ndim < 1:
+        raise ValueError(f"depths must be at least 1-D, got shape {tuple(depths.shape)}")
+    if albedos.shape != depths.shape:
+        raise ValueError(
+            f"albedos and depths must have the same shape, got {tuple(albedos.shape)} and {tuple(depths.shape)}"
+        )
+    if not torch.isfinite(albedos).all() or (albedos < 0).any():
+        raise ValueError("albedos must be finite and non-negative")
+    if signal_photons < 0 or ambient_photons < 0:
+        raise ValueError(
+            f"signal_photons and ambient_photons must be non-negative, got {signal_photons!r} and {ambient_photons!r}"
+        )
+    if reference_depth is not None and reference_depth <= 0:
+        raise ValueError(f"reference_depth must be > 0 or None, got {reference_depth!r}")
+    if pulse_width < 0:
+        raise ValueError(f"pulse_width must be non-negative, got {pulse_width!r}")
+
+    if ambient is None:
+        weights = torch.ones_like(depths)
+    else:
+        ambient_map: Tensor = torch.as_tensor(ambient, dtype=torch.float32)
+        if ambient_map.ndim == 0:
+            # A scalar weights every pixel equally; mean-normalization cancels its value.
+            ambient_map = ambient_map.expand(depths.shape)
+        if ambient_map.shape != depths.shape:
+            raise ValueError(
+                f"ambient and depths must have the same shape, got {tuple(ambient_map.shape)} and {tuple(depths.shape)}"
+            )
+        if not torch.isfinite(ambient_map).all() or (ambient_map < 0).any():
+            raise ValueError("ambient must be finite and non-negative")
+        if float(ambient_map.mean()) <= 0:
+            raise ValueError("ambient must have a positive mean")
+        weights = ambient_map / ambient_map.mean()
+
+    # Flatten to one row per pixel so valid rows and bins index 1-D against each other.
+    depths = depths.reshape(-1)
+    albedos = albedos.reshape(-1)
+    weights = weights.reshape(-1)
+
+    bin_width = geometry.bin_width
+    period_span = geometry.n_period * bin_width
+
+    # One bin lasts 2 * bin_width / c; narrower pulses are not resolved by the sampled kernel.
+    pulse_width_bins = pulse_width * scipy.constants.c / (2 * bin_width)
+    if 0 < pulse_width_bins < 1 - 1e-9:
+        raise ValueError(
+            f"pulse_width must be 0 (no shaping) or at least one time bin "
+            f"({2 * bin_width / scipy.constants.c!r} s for this geometry), got {pulse_width!r}"
+        )
+
+    valid = torch.isfinite(depths) & (depths > 0)
+
+    # Returns alias modulo the unambiguous range; the crop below keeps only the window.
+    phase_idx = (torch.remainder(depths - geometry.min_depth, period_span) / bin_width).floor().to(torch.int64)
+    phase_idx = phase_idx.clamp(max=geometry.n_period - 1)
+
+    transients = torch.zeros(depths.shape[0], geometry.n_period, dtype=torch.float32)
+    rows = torch.nonzero(valid).squeeze(-1)
+    signal = signal_photons * albedos[valid]
+    if reference_depth is not None:
+        # True depth, not the wrapped one: an aliased return is still as faint as its real distance.
+        signal = signal * (reference_depth / depths[valid].clamp(min=bin_width)) ** 2
+    transients[rows, phase_idx[valid]] = signal
+
+    # Ambient: ambient_photons per cycle spread flat across the period.
+    transients += (ambient_photons * weights / geometry.n_period).unsqueeze(1)
+    transients = apply_irf(transients, pulse_width_bins)[:, : geometry.n_tbins]
+    if not torch.isfinite(transients).all():
+        raise ValueError("photon rates must be finite")
+    return transients
 
 
 def calculate_transients(
@@ -212,11 +321,14 @@ def calculate_transients(
     zero. Ambient does not fall off.
 
     The signal impulse is then shaped by a Gaussian laser pulse of the given FWHM (see
-    :func:`make_irf`), which conserves flux: the total rate per pixel is
-    :math:`\Phi_\mathrm{sig}\,\alpha\,(d_\mathrm{ref}/d)^2 + \Phi_\mathrm{amb}`.
+    :func:`make_irf`) over one full unambiguous range, which conserves flux, and the result is
+    cropped to the histogram window. Ambient is spread uniformly over the period, so a gated
+    window records only its share of the scene ambient.
 
-    Non-finite or non-positive depths model no surface and contribute ambient only;
-    depths outside ``[min_depth, max_depth)`` alias (range wrapping).
+    Non-finite or non-positive depths model no surface and contribute ambient only. Returns
+    alias modulo the unambiguous range :math:`cT/2`; those falling outside the (possibly gated)
+    window are not recorded. The transient is built over the whole period and cropped, so cost
+    scales with the unambiguous range rather than only the window width.
 
     Args:
         depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
@@ -228,12 +340,12 @@ def calculate_transients(
         n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
             Defaults to none (derived from ``span / bin_width``, which must divide evenly).
         bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
-            window's end. Defaults to 0.0.
-        max_depth (float, optional): Depth past the last bin, in metres; ``min_depth +
-            c * period / 2`` when only ``period`` is given. Defaults to none (derived).
-        period (float, optional): Laser period in seconds, spanning ``c * period / 2`` of
-            range. Defaults to none (derived as ``2 * span / c``).
+        min_depth (float, optional): Depth of the first bin. Defaults to 0.0.
+        max_depth (float, optional): Depth past the last bin, in metres; may stop short of the
+            unambiguous range for a gated window. Defaults to none (:math:`d_\mathrm{min} + cT/2`
+            when only ``period`` is given).
+        period (float, optional): Laser period in seconds, spanning :math:`cT/2` of range.
+            Defaults to none (:math:`2s/c` for the window span :math:`s`, i.e. no gating).
         signal_photons (float, optional): Scene-level signal photons per cycle at unit albedo.
             Defaults to 1.0.
         ambient_photons (float, optional): Scene-average ambient photons per cycle.
@@ -243,7 +355,7 @@ def calculate_transients(
             Defaults to 1.0.
         pulse_width (float, optional): Laser pulse full width at half maximum, in seconds
             (``1e-9`` is 1 ns); zero skips pulse shaping, otherwise it must span at least one
-            time bin (:math:`T/n_\mathrm{tbins}`). Defaults to 0.0.
+            time bin (:math:`2\Delta/c`). Defaults to 0.0.
 
     Returns:
         Per-pixel mean photon rate per bin of shape ``(n_pixels, n_tbins)``, one row per flattened pixel.
@@ -255,82 +367,19 @@ def calculate_transients(
             time bin, the photon rates are non-finite, or the geometry is under-specified or
             contradictory.
     """
-    depths = torch.as_tensor(depths, dtype=torch.float32)
-    albedos = torch.as_tensor(albedos, dtype=torch.float32)
-    if depths.ndim < 1:
-        raise ValueError(f"depths must be at least 1-D, got shape {tuple(depths.shape)}")
-    if albedos.shape != depths.shape:
-        raise ValueError(
-            f"albedos and depths must have the same shape, got {tuple(albedos.shape)} and {tuple(depths.shape)}"
-        )
-    if not torch.isfinite(albedos).all() or (albedos < 0).any():
-        raise ValueError("albedos must be finite and non-negative")
-    if signal_photons < 0 or ambient_photons < 0:
-        raise ValueError(
-            f"signal_photons and ambient_photons must be non-negative, got {signal_photons!r} and {ambient_photons!r}"
-        )
-
-    if reference_depth is not None and reference_depth <= 0:
-        raise ValueError(f"reference_depth must be > 0 or None, got {reference_depth!r}")
-
-    if pulse_width < 0:
-        raise ValueError(f"pulse_width must be non-negative, got {pulse_width!r}")
-
-    n_tbins, bin_width, min_depth, max_depth, period = _resolve_tof_geometry(
+    geometry = _resolve_tof_geometry(
         n_tbins=n_tbins, bin_width=bin_width, min_depth=min_depth, max_depth=max_depth, period=period
     )
-
-    # One bin lasts period / n_tbins; narrower pulses are not resolved by the sampled kernel.
-    pulse_width_bins = pulse_width * n_tbins / period
-    if 0 < pulse_width_bins < 1 - 1e-9:
-        raise ValueError(
-            f"pulse_width must be 0 (no shaping) or at least one time bin ({period / n_tbins!r} s for this geometry), "
-            f"got {pulse_width!r}"
-        )
-
-    if ambient is None:
-        weights = torch.ones_like(depths)
-    else:
-        ambient_map: Tensor = torch.as_tensor(ambient, dtype=torch.float32)
-        if ambient_map.ndim == 0:
-            # A scalar weights every pixel equally; mean-normalization cancels its value.
-            ambient_map = ambient_map.expand(depths.shape)
-        if ambient_map.shape != depths.shape:
-            raise ValueError(
-                f"ambient and depths must have the same shape, got {tuple(ambient_map.shape)} and {tuple(depths.shape)}"
-            )
-        if not torch.isfinite(ambient_map).all() or (ambient_map < 0).any():
-            raise ValueError("ambient must be finite and non-negative")
-        if float(ambient_map.mean()) <= 0:
-            raise ValueError("ambient must have a positive mean")
-        weights = ambient_map / ambient_map.mean()
-
-    # Flatten to one row per pixel so valid rows and bins index 1-D against each other.
-    depths = depths.reshape(-1)
-    albedos = albedos.reshape(-1)
-    weights = weights.reshape(-1)
-    valid = torch.isfinite(depths) & (depths > 0)
-
-    # Returns outside [min_depth, max_depth) alias: earlier arrivals wrap to the window's end.
-    span = max_depth - min_depth
-    transient_idx = (torch.remainder(depths - min_depth, span) * (n_tbins / span)).floor().to(torch.int64)
-    transient_idx = transient_idx.clamp(max=n_tbins - 1)
-
-    transients = torch.zeros(depths.shape[0], n_tbins, dtype=torch.float32)
-    rows = torch.nonzero(valid).squeeze(-1)
-    signal = signal_photons * albedos[valid]
-    if reference_depth is not None:
-        # True depth, not the wrapped one: an aliased return is still as faint as its real distance.
-        signal = signal * (reference_depth / depths[valid].clamp(min=bin_width)) ** 2
-    transients[rows, transient_idx[valid]] = signal
-
-    # Ambient: ambient_photons per cycle spread flat across the period.
-    transients += (ambient_photons * weights / n_tbins).unsqueeze(1)
-    # Convert the pulse FWHM from seconds to bins: one bin lasts period / n_tbins.
-    transients = apply_irf(transients, pulse_width_bins)
-    if not torch.isfinite(transients).all():
-        raise ValueError("photon rates must be finite")
-    return transients
+    return _calculate_transients(
+        depths,
+        albedos,
+        ambient,
+        geometry,
+        signal_photons=signal_photons,
+        ambient_photons=ambient_photons,
+        reference_depth=reference_depth,
+        pulse_width=pulse_width,
+    )
 
 
 def emulate_dtof(
@@ -354,7 +403,7 @@ def emulate_dtof(
     pulse_width: float = 0.0,
     generator: torch.Generator | None = None,
 ) -> npt.NDArray[np.floating]:
-    """Emulate dToF equi-width histogram (EWH) measurements for one frame.
+    r"""Emulate dToF equi-width histogram (EWH) measurements for one frame.
 
     Signal and ambient flux follow the scene-level calibration of
     :func:`calculate_transients`; passing an ambient map (e.g. the mean of a linear
@@ -365,7 +414,8 @@ def emulate_dtof(
     Poisson photon arrivals and non-paralyzable dead time (iterative), while
     ``"forward"`` applies the single-pass analytical model of the chosen operation
     mode. Synchronous operation (``free_running=False``) records at most one photon
-    per cycle and ignores ``dead_time_bins``.
+    per cycle and ignores ``dead_time_bins``. A window narrower than the unambiguous range
+    models a gated acquisition: returns outside it are not recorded.
 
     Args:
         depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
@@ -377,12 +427,12 @@ def emulate_dtof(
         n_tbins (int, optional): Number of transient bins over ``max_depth - min_depth``.
             Defaults to none (derived from ``span / bin_width``, which must divide evenly).
         bin_width (float, optional): Bin width in metres. Defaults to none (``span / n_tbins``).
-        min_depth (float, optional): Depth of the first bin; earlier returns wrap to the
-            window's end. Defaults to 0.0.
-        max_depth (float, optional): Depth past the last bin, in metres; ``min_depth +
-            c * period / 2`` when only ``period`` is given. Defaults to none (derived).
-        period (float, optional): Laser period in seconds, spanning ``c * period / 2`` of
-            range. Defaults to none (derived as ``2 * span / c``).
+        min_depth (float, optional): Depth of the first bin. Defaults to 0.0.
+        max_depth (float, optional): Depth past the last bin, in metres; may stop short of the
+            unambiguous range for a gated window. Defaults to none (:math:`d_\mathrm{min} + cT/2`
+            when only ``period`` is given).
+        period (float, optional): Laser period in seconds, spanning :math:`cT/2` of range.
+            Defaults to none (:math:`2s/c` for the window span :math:`s`, i.e. no gating).
         signal_photons (float, optional): Scene-level signal photons per cycle at unit albedo.
             Defaults to 1.0.
         ambient_photons (float, optional): Scene-average ambient photons per cycle. Defaults to 4.0.
@@ -417,9 +467,8 @@ def emulate_dtof(
     Raises:
         ValueError: If ``model`` is unknown, ``n_pulses`` is not a positive integer, ``n_bins``
             is not an integer in ``[1, n_tbins]``, ``dead_time_bins`` is not a non-negative
-            integer, ``n_tbins`` is not an exact multiple of ``n_bins``,
-            :func:`calculate_transients` rejects the scene, or the geometry is under-specified
-            or contradictory.
+            integer, ``n_tbins`` is not an exact multiple of ``n_bins``, the scene inputs are
+            invalid, or the geometry is under-specified or contradictory.
     """
     if model not in ("mc", "forward"):
         raise ValueError(f"model must be one of 'mc' or 'forward', got {model!r}")
@@ -427,9 +476,10 @@ def emulate_dtof(
         raise ValueError(f"n_pulses must be a positive integer, got {n_pulses!r}")
     n_pulses = int(n_pulses)
     dead_time_bins = _check_dead_time_bins(dead_time_bins)
-    n_tbins, _bin_width, min_depth, max_depth, _period = _resolve_tof_geometry(
+    geometry = _resolve_tof_geometry(
         n_tbins=n_tbins, bin_width=bin_width, min_depth=min_depth, max_depth=max_depth, period=period
     )
+    n_tbins = geometry.n_tbins
     n_bins = n_tbins if n_bins is None else n_bins
     if int(n_bins) != n_bins or not 1 <= n_bins <= n_tbins:
         raise ValueError(f"n_bins must be an integer in [1, {n_tbins}], got {n_bins!r}")
@@ -437,19 +487,17 @@ def emulate_dtof(
     if n_tbins % n_bins != 0:
         raise ValueError(f"n_tbins ({n_tbins}) must be an exact multiple of n_bins ({n_bins})")
 
-    transients = calculate_transients(
+    shape = np.shape(depths)
+    transients = _calculate_transients(
         depths,
         albedos,
         ambient,
-        n_tbins=n_tbins,
-        min_depth=min_depth,
-        max_depth=max_depth,
+        geometry,
         signal_photons=signal_photons,
         ambient_photons=ambient_photons,
         reference_depth=reference_depth,
         pulse_width=pulse_width,
     )
-    shape = np.shape(depths)
 
     # Pixels are independent, so the scene is a plain loop over the single-pixel models.
     if model == "mc":
