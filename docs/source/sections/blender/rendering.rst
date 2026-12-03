@@ -43,6 +43,29 @@ To properly track the progress, we queue render jobs with ``apply_async`` which 
 
 |
 
+Performance Benchmarking
+------------------------
+
+EEVEE and Cycles do not produce equivalent images, so compare them on the same scene,
+resolution, frame range, sample counts, and output settings:
+
+.. code-block:: bash
+
+    visionsim blender.render-animation \
+        ultramodern.blend renders/bench-eevee \
+        --frame-start 150 --frame-end 154 \
+        --config.engine EEVEE --config.include-frames
+
+    visionsim blender.render-animation \
+        ultramodern.blend renders/bench-cycles \
+        --frame-start 150 --frame-end 154 \
+        --config.engine CYCLES --config.include-frames
+
+The render progress bar reports total elapsed time. Run each command more than once:
+the first frame includes shader compilation. EEVEE benefits most from batching contiguous
+frames; a large number of short jobs pays that startup cost repeatedly. Do not treat one
+benchmark as a universal engine comparison.
+
 .. seealso::
 
     - :doc:`architecture` for the client/server design behind the examples.

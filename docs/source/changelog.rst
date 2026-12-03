@@ -26,7 +26,8 @@ Changed
 - Multi-frame renders now batch contiguous frames through Blender's animation loop instead
   of issuing one still render per frame, avoiding repeated render-engine initialization.
   Output paths, metadata, skip handling, and thermal fallback are unchanged. Multi-client
-  jobs now split frames into contiguous chunks.
+  jobs now split frames into contiguous chunks. EEVEE benefits most; benchmark the target
+  scene, resolution, and sample counts before choosing an engine.
 
 [0.2.0]
 -------

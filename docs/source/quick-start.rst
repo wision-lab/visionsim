@@ -59,6 +59,9 @@ To create the dataset, we render the 201 frames between 150 and 350, leaving the
 To use EEVEE Next instead, add ``--config.engine EEVEE``. It requires Blender 4.2 or
 newer and a working GPU. EEVEE omits segmentation and material maps, and writes
 ``diffuse/light`` and ``specular/light`` instead of the Cycles direct/indirect split.
+Multi-frame runs are batched through Blender's animation loop, so EEVEE's speed depends
+on the GPU, resolution, sample count, and scene. It is not quality-parity with Cycles;
+benchmark your scene before switching engines.
 
 All the rendered frames will be in ``quickstart/ultramodern-gt/frames``. Each data directory holds its own ``transforms.db`` metadata file describing the camera trajectory and intrinsics, and ``--config.include-depths`` adds a sibling ``quickstart/ultramodern-gt/depths`` directory holding an aligned depth map for every frame. See :doc:`sections/datasets` for what these metadata files carry. The :func:`dataset.convert <visionsim.cli.dataset.convert>` CLI turns any of these ``.db`` files into a Nerfstudio-style ``transforms.json`` if you prefer to work with JSON, and :func:`dataset.merge <visionsim.cli.dataset.merge>` combines them when the frames, depths and other annotations share a camera.
 
