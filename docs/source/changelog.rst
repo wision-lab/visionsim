@@ -23,6 +23,10 @@ Changed
 
 - Cycles settings moved under ``config.cycles``: ``device_type``, ``adaptive_threshold``,
   ``max_samples``, and ``use_denoising``. CLI flags become ``--config.cycles.*``.
+- Multi-frame renders now batch contiguous frames through Blender's animation loop instead
+  of issuing one still render per frame, avoiding repeated render-engine initialization.
+  Output paths, metadata, skip handling, and thermal fallback are unchanged. Multi-client
+  jobs now split frames into contiguous chunks.
 
 [0.2.0]
 -------

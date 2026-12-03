@@ -285,6 +285,29 @@ def test_batch_render_matches_still(tmp_path, executable):
     assert np.allclose(batch_frame_meta.transform_matrix, still_frame_meta.transform_matrix)
 
 
+def test_batch_render_multi_client(tmp_path, executable):
+    """Two clients receive contiguous frame chunks and together render every frame once."""
+    scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+
+    with BlenderClients.spawn(jobs=2, executable=executable, timeout=30) as clients:
+        clients.initialize(scene.resolve(), tmp_path.resolve())
+        clients.set_resolution(16, 16)
+        clients.move_keyframes(scale=1 / 5)
+        clients.set_animation_range(10, 14)
+        clients.cycles_settings(device_type="cpu", use_cpu=True, max_samples=1, use_denoising=False)
+        clients.include_frames()
+        clients.render_animation(frame_start=10, frame_end=13, allow_skips=False)
+
+    frames = tmp_path / "frames"
+    assert {path.name for path in frames.glob("0000/*.png")} == {"010.png", "011.png", "012.png", "013.png"}
+    assert {frame.file_path for frame in Metadata.load(frames / "transforms.db").frames} == {
+        Path("0000/010.png"),
+        Path("0000/011.png"),
+        Path("0000/012.png"),
+        Path("0000/013.png"),
+    }
+
+
 def test_batch_render_crosses_subfolder(tmp_path, executable):
     """Batched output directories advance correctly at the 999 -> 1000 boundary."""
     scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"

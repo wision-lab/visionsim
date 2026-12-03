@@ -3978,12 +3978,18 @@ class BlenderClients(tuple):
         if update_fn is not None:
             update_fn(total=len(frame_numbers))
 
-        # Equivalent to more-itertools' distribute (round-robin)
-        children = itertools.tee(frame_numbers, len(self))
-        frame_chunks = [itertools.islice(it, index, None, len(self)) for index, it in enumerate(children)]
-
-        for client, frames in zip(self, frame_chunks):
-            client.render_frames_async(frames, allow_skips=allow_skips, dry_run=dry_run, update_fn=ignore_total)
+        # Contiguous balanced chunks let each client batch without rendering
+        # alternating frames.
+        frames = list(frame_numbers)
+        chunk_size, remainder = divmod(len(frames), len(self))
+        start = 0
+        for index, client in enumerate(self):
+            end = start + chunk_size + int(index < remainder)
+            if end > start:
+                client.render_frames_async(
+                    frames[start:end], allow_skips=allow_skips, dry_run=dry_run, update_fn=ignore_total
+                )
+            start = end
 
         # Important: wait for all async renders to finish
         self.wait()
