@@ -13,10 +13,9 @@ from tests.emulate.dtof import N_TBINS, make_generator
 from visionsim.emulate.dtof.histogrammers import (
     _sample_arrivals_dense,
     _sample_arrivals_sparse,
-    forward_free_running,
-    forward_sync,
-    simulate_ewh,
-    simulate_photon_timestamps,
+    expected_detections,
+    simulate_detections,
+    simulate_histogram,
     timestamps_to_histogram,
 )
 
@@ -51,23 +50,23 @@ def test_dense_sampler_occupied_contract():
 def test_timestamps_validation_and_zero_rate():
     phi = torch.zeros(4)
     with pytest.raises(ValueError, match="1-D"):
-        simulate_photon_timestamps(phi[None], 10)
+        simulate_detections(phi[None], 10)
     with pytest.raises(ValueError, match="n_pulses"):
-        simulate_photon_timestamps(phi, 0)
+        simulate_detections(phi, 0)
     with pytest.raises(ValueError, match="dead_time_bins"):
-        simulate_photon_timestamps(phi, 10, dead_time_bins=-1)
+        simulate_detections(phi, 10, dead_time_bins=-1)
     with pytest.raises(ValueError, match="dead_time_bins"):
-        simulate_photon_timestamps(phi, 10, dead_time_bins=1.5)
+        simulate_detections(phi, 10, dead_time_bins=1.5)
     with pytest.raises(ValueError, match="finite"):
-        simulate_photon_timestamps(torch.tensor([float("nan")]), 10)
+        simulate_detections(torch.tensor([float("nan")]), 10)
     with pytest.raises(ValueError, match="finite"):
-        simulate_ewh(torch.tensor([float("nan")]), n_pulses=10)
-    assert simulate_photon_timestamps(phi, 10, generator=make_generator()).shape == (0, 2)
+        simulate_histogram(torch.tensor([float("nan")]), n_pulses=10)
+    assert simulate_detections(phi, 10, generator=make_generator()).shape == (0, 2)
 
 
 def test_sync_timestamps_single_hit_per_cycle():
     phi = torch.full((N_TBINS,), 0.3)
-    ts = simulate_photon_timestamps(phi, 400, free_running=False, generator=make_generator(1))
+    ts = simulate_detections(phi, 400, acquisition="synchronous", generator=make_generator(1))
     cycles = ts[:, 0]
     # Synchronous operation records at most one photon per cycle.
     assert cycles.unique().numel() == cycles.numel()
@@ -75,24 +74,24 @@ def test_sync_timestamps_single_hit_per_cycle():
     # With a single lit bin, every hit must land there.
     lit = torch.zeros(N_TBINS)
     lit[40] = 0.5
-    hits = simulate_photon_timestamps(lit, 500, free_running=False, generator=make_generator(3))
+    hits = simulate_detections(lit, 500, acquisition="synchronous", generator=make_generator(3))
     assert hits.numel() > 0 and (hits[:, 1] == 40).all()
 
 
 def test_sync_ignores_dead_time():
     phi = torch.full((N_TBINS,), 0.2)
-    armed = simulate_photon_timestamps(phi, 200, dead_time_bins=0, free_running=False, generator=make_generator(2))
-    blocked = simulate_photon_timestamps(phi, 200, dead_time_bins=32, free_running=False, generator=make_generator(2))
+    armed = simulate_detections(phi, 200, dead_time_bins=0, acquisition="synchronous", generator=make_generator(2))
+    blocked = simulate_detections(phi, 200, dead_time_bins=32, acquisition="synchronous", generator=make_generator(2))
     assert torch.equal(armed, blocked)
 
 
 def test_free_running_no_dead_time_detects_every_arrival():
     phi = torch.full((N_TBINS,), 0.5)
-    ts = simulate_photon_timestamps(phi, 300, dead_time_bins=0, generator=make_generator(7))
+    ts = simulate_detections(phi, 300, dead_time_bins=0, generator=make_generator(7))
     _, counts = _sample_arrivals_sparse(phi, 300, generator=make_generator(7))
     assert ts.shape[0] == counts.sum()
     # Dead time suppresses detections relative to the free-running count.
-    dead = simulate_photon_timestamps(phi, 300, dead_time_bins=16, generator=make_generator(7))
+    dead = simulate_detections(phi, 300, dead_time_bins=16, generator=make_generator(7))
     assert dead.shape[0] < ts.shape[0]
 
 
@@ -120,8 +119,10 @@ def test_histogram_counts_and_rebin():
 
 def test_ewh_rebin_preserves_counts():
     phi = torch.full((N_TBINS,), 0.3)
-    full = simulate_ewh(phi, n_pulses=200, n_bins=N_TBINS, dead_time_bins=4, generator=make_generator(8))
-    rebinned = simulate_ewh(phi, n_pulses=200, n_bins=N_TBINS // 4, dead_time_bins=4, generator=make_generator(8))
+    full = simulate_histogram(phi, n_pulses=200, n_hist_bins=N_TBINS, dead_time_bins=4, generator=make_generator(8))
+    rebinned = simulate_histogram(
+        phi, n_pulses=200, n_hist_bins=N_TBINS // 4, dead_time_bins=4, generator=make_generator(8)
+    )
     assert full.shape == (N_TBINS,) and rebinned.shape == (N_TBINS // 4,)
     assert full.sum() == rebinned.sum()
 
@@ -154,7 +155,7 @@ def test_mc_free_running_matches_renewal_rate(phi, dead_time):
     mean_gap, var_gap = dead_time + (1 - p) / p, (1 - p) / p**2
     n_bins = N_PULSES * N_TBINS
     expected, sd = n_bins / mean_gap, math.sqrt(n_bins * var_gap / mean_gap**3)
-    ts = simulate_photon_timestamps(
+    ts = simulate_detections(
         torch.full((N_TBINS,), phi), N_PULSES, dead_time_bins=dead_time, generator=make_generator(1)
     )
     assert abs(ts.shape[0] - expected) / sd < Z_MAX
@@ -162,7 +163,7 @@ def test_mc_free_running_matches_renewal_rate(phi, dead_time):
 
 @pytest.mark.parametrize("phi", [0.002, 0.5], ids=["low-flux", "bright"])
 def test_mc_zero_dead_time_is_poisson(phi):
-    ts = simulate_photon_timestamps(torch.full((N_TBINS,), phi), N_PULSES, dead_time_bins=0, generator=make_generator(2))
+    ts = simulate_detections(torch.full((N_TBINS,), phi), N_PULSES, dead_time_bins=0, generator=make_generator(2))
     per_cycle = torch.bincount(ts[:, 0], minlength=N_PULSES).double()
     lam = N_TBINS * phi
     assert abs(per_cycle.mean().item() - lam) / math.sqrt(lam / N_PULSES) < Z_MAX
@@ -176,62 +177,66 @@ def test_dead_time_convention_exact_spacing(dead_time):
     # Saturating flux occupies every bin, so the detector re-arms exactly dead_time bins after each
     # detection, across cycle boundaries too: detections are at least dead_time bins apart.
     phi = torch.full((N_TBINS,), 50.0)
-    ts = simulate_photon_timestamps(phi, 300, dead_time_bins=dead_time, generator=make_generator(3))
+    ts = simulate_detections(phi, 300, dead_time_bins=dead_time, generator=make_generator(3))
     g = ts[:, 0] * N_TBINS + ts[:, 1]
     assert g[0] == 0 and (g.diff() == dead_time).all()
-    assert torch.equal(ts, simulate_photon_timestamps(phi, 300, dead_time_bins=dead_time, generator=make_generator(3)))
+    assert torch.equal(ts, simulate_detections(phi, 300, dead_time_bins=dead_time, generator=make_generator(3)))
     # Realistic flux never violates the minimum spacing.
-    dim = simulate_photon_timestamps(
-        torch.full((N_TBINS,), 0.4), 300, dead_time_bins=dead_time, generator=make_generator(4)
-    )
+    dim = simulate_detections(torch.full((N_TBINS,), 0.4), 300, dead_time_bins=dead_time, generator=make_generator(4))
     assert (dim[:, 0] * N_TBINS + dim[:, 1]).diff().min() >= dead_time
 
 
 def test_sync_forward_impulse_detection_probability():
     phi = torch.zeros(N_TBINS, dtype=torch.float64)  # float64 so 0.7 is exact
     phi[5] = 0.7
-    out = forward_sync(phi)
+    out = expected_detections(phi, acquisition="synchronous")
     assert out[5].item() == pytest.approx(1 - math.exp(-0.7), abs=1e-12)
     assert out[:5].sum() == 0 and out[6:].sum() == 0
 
 
 def test_sync_forward_flat_geometric_detection():
     c = 0.05
-    out = forward_sync(torch.full((N_TBINS,), c, dtype=torch.float64))
+    out = expected_detections(torch.full((N_TBINS,), c, dtype=torch.float64), acquisition="synchronous")
     expected = (1 - math.exp(-c)) * np.exp(-c * np.arange(N_TBINS))
     np.testing.assert_allclose(out.numpy(), expected, rtol=1e-12)
 
 
 def test_sync_forward_sums_to_single_hit_probability():
     phi = torch.rand(N_TBINS, generator=make_generator(9)) * 0.3
-    assert forward_sync(phi).sum().item() == pytest.approx(1 - math.exp(-phi.double().sum().item()), rel=1e-12)
+    assert expected_detections(phi, acquisition="synchronous").sum().item() == pytest.approx(
+        1 - math.exp(-phi.double().sum().item()), rel=1e-12
+    )
 
 
 def test_sync_forward_low_flux_is_the_transient():
     phi = torch.rand(N_TBINS, generator=make_generator(5)) * 1e-6
-    np.testing.assert_allclose(forward_sync(phi).numpy(), phi.double().numpy(), rtol=1e-4)
+    np.testing.assert_allclose(
+        expected_detections(phi, acquisition="synchronous").numpy(), phi.double().numpy(), rtol=1e-4
+    )
 
 
 def test_sync_forward_matches_independent_coates_and_validates():
     phi = torch.rand(N_TBINS, generator=make_generator(6))
-    np.testing.assert_allclose(forward_sync(phi).numpy(), _coates(phi.double().numpy()), rtol=1e-10)
-    assert forward_sync(torch.zeros(N_TBINS)).sum() == 0
+    np.testing.assert_allclose(
+        expected_detections(phi, acquisition="synchronous").numpy(), _coates(phi.double().numpy()), rtol=1e-10
+    )
+    assert expected_detections(torch.zeros(N_TBINS), acquisition="synchronous").sum() == 0
     with pytest.raises(ValueError, match="1-D"):
-        forward_sync(phi[None])
+        expected_detections(phi[None], acquisition="synchronous")
     with pytest.raises(ValueError, match="finite"):
-        forward_sync(torch.tensor([float("nan")]))
+        expected_detections(torch.tensor([float("nan")]), acquisition="synchronous")
 
 
 @pytest.mark.parametrize("shape", ["flat-low", "flat-high", "spike"])
-def test_mc_sync_matches_forward_sync(shape):
+def test_mc_sync_matches_expected_sync(shape):
     phi = {"flat-low": torch.full((N_TBINS,), 0.003), "flat-high": torch.full((N_TBINS,), 0.3)}.get(
         shape, torch.full((N_TBINS,), 0.02)
     )
     if shape == "spike":
         phi[20] = 1.5
-    ts = simulate_photon_timestamps(phi, N_PULSES, free_running=False, generator=make_generator(11))
+    ts = simulate_detections(phi, N_PULSES, acquisition="synchronous", generator=make_generator(11))
     counts = np.bincount(ts[:, 1].numpy(), minlength=N_TBINS)
-    assert _chi_square_p(counts, forward_sync(phi).numpy(), N_PULSES) > P_MIN
+    assert _chi_square_p(counts, expected_detections(phi, acquisition="synchronous").numpy(), N_PULSES) > P_MIN
 
 
 def _flat(phi: float) -> torch.Tensor:
@@ -240,13 +245,19 @@ def _flat(phi: float) -> torch.Tensor:
 
 def test_free_running_forward_zero_dead_time_is_undistorted():
     phi = torch.rand(N_TBINS, generator=make_generator(10))
-    np.testing.assert_allclose(forward_free_running(phi, 0).numpy(), phi.double().numpy())
+    np.testing.assert_allclose(
+        expected_detections(phi, acquisition="free-running", dead_time_bins=0).numpy(), phi.double().numpy()
+    )
 
 
 def test_free_running_forward_unit_dead_time_is_bernoulli_per_bin():
     # With dead_time_bins == 1 the receiver is armed every bin: each occupied bin gives one detection.
     phi = torch.rand(N_TBINS, generator=make_generator(11), dtype=torch.float64)
-    np.testing.assert_allclose(forward_free_running(phi, 1).numpy(), (1 - torch.exp(-phi)).numpy(), rtol=1e-10)
+    np.testing.assert_allclose(
+        expected_detections(phi, acquisition="free-running", dead_time_bins=1).numpy(),
+        (1 - torch.exp(-phi)).numpy(),
+        rtol=1e-10,
+    )
 
 
 @pytest.mark.parametrize("phi", [0.002, 0.05, 0.5, 5.0])
@@ -255,37 +266,38 @@ def test_free_running_forward_flat_flux_matches_renewal_rate(phi, dead_time):
     # Flat flux is a renewal process: every gap is dead_time + Geometric(p), so the rate per bin is
     # 1 / (dead_time + (1 - p) / p), identical in every bin up to cycle-phase effects that average out.
     p = 1 - math.exp(-phi)
-    out = forward_free_running(_flat(phi), dead_time)
+    out = expected_detections(_flat(phi), acquisition="free-running", dead_time_bins=dead_time)
     assert out.sum().item() == pytest.approx(N_TBINS / (dead_time + (1 - p) / p), rel=1e-9)
     assert (out >= 0).all()
 
 
 def test_free_running_forward_saturating_flux_is_one_detection_per_dead_time():
-    out = forward_free_running(_flat(50.0), 10)
+    out = expected_detections(_flat(50.0), acquisition="free-running", dead_time_bins=10)
     assert out.sum().item() == pytest.approx(N_TBINS / 10, rel=1e-9)
 
 
 def test_free_running_forward_suppresses_rate_and_handles_edges():
     phi = _flat(0.5)
-    assert forward_free_running(phi, N_TBINS // 2).sum() < 0.5 * forward_free_running(phi, 0).sum()
-    assert forward_free_running(torch.zeros(N_TBINS), 7).sum() == 0
+    assert (
+        expected_detections(phi, acquisition="free-running", dead_time_bins=N_TBINS // 2).sum()
+        < 0.5 * expected_detections(phi, acquisition="free-running", dead_time_bins=0).sum()
+    )
+    assert expected_detections(torch.zeros(N_TBINS), acquisition="free-running", dead_time_bins=7).sum() == 0
     with pytest.raises(ValueError, match="1-D"):
-        forward_free_running(phi[None], 4)
+        expected_detections(phi[None], acquisition="free-running", dead_time_bins=4)
     with pytest.raises(ValueError, match="dead_time_bins"):
-        forward_free_running(phi, -1)
+        expected_detections(phi, acquisition="free-running", dead_time_bins=-1)
     with pytest.raises(ValueError, match="dead_time_bins"):
-        forward_free_running(phi, 2.5)
+        expected_detections(phi, acquisition="free-running", dead_time_bins=2.5)
     with pytest.raises(ValueError, match="finite"):
-        forward_free_running(torch.tensor([float("inf")]), 4)
+        expected_detections(torch.tensor([float("inf")]), acquisition="free-running", dead_time_bins=4)
 
 
 def _mc_free_running_counts(phi, dead_time, n_replicas=30, n_pulses=3000, warmup=10):
     """Per-bin detection counts of independent MC replicas, skipping the armed start-up transient."""
     rows = []
     for seed in range(n_replicas):
-        ts = simulate_photon_timestamps(
-            phi.float(), n_pulses, dead_time_bins=dead_time, generator=make_generator(100 + seed)
-        )
+        ts = simulate_detections(phi.float(), n_pulses, dead_time_bins=dead_time, generator=make_generator(100 + seed))
         ts = ts[ts[:, 0] >= warmup]
         rows.append(np.bincount(ts[:, 1].numpy(), minlength=N_TBINS))
     return np.array(rows), n_pulses - warmup
@@ -295,12 +307,12 @@ def _mc_free_running_counts(phi, dead_time, n_replicas=30, n_pulses=3000, warmup
     ("shape", "dead_time"),
     [("flat", 5), ("flat", 100), ("spike", 12), ("spike", 64), ("bright", 20), ("saturated", 10)],
 )
-def test_mc_free_running_matches_forward_free_running(shape, dead_time):
+def test_mc_free_running_matches_expected_free_running(shape, dead_time):
     phi = _flat({"flat": 0.05, "spike": 0.05, "bright": 0.5, "saturated": 2.0}[shape])
     if shape == "spike":
         phi[20] += 0.5
     counts, n_cycles = _mc_free_running_counts(phi, dead_time)
-    expected = n_cycles * forward_free_running(phi, dead_time).numpy()
+    expected = n_cycles * expected_detections(phi, acquisition="free-running", dead_time_bins=dead_time).numpy()
     # Detections within a replica are correlated, so use the spread across independent replicas.
     sem = counts.std(axis=0, ddof=1) / math.sqrt(len(counts))
     z = (counts.mean(axis=0) - expected) / np.maximum(sem, 1e-9)
