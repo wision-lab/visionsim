@@ -308,6 +308,27 @@ def test_batch_render_multi_client(tmp_path, executable):
     }
 
 
+def test_batch_render_frame_step(tmp_path, executable):
+    """A non-unit frame step is rendered as one batch."""
+    scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmp_path.resolve())
+        client.set_resolution(16, 16)
+        client.move_keyframes(scale=1 / 5)
+        client.set_animation_range(10, 16)
+        client.cycles_settings(device_type="cpu", use_cpu=True, max_samples=1, use_denoising=False)
+        client.include_frames()
+        client.render_animation(frame_start=10, frame_end=14, frame_step=2, allow_skips=False)
+
+    frames = tmp_path / "frames"
+    assert {path.name for path in frames.glob("0000/*.png")} == {"010.png", "012.png", "014.png"}
+    assert {frame.file_path for frame in Metadata.load(frames / "transforms.db").frames} == {
+        Path("0000/010.png"),
+        Path("0000/012.png"),
+        Path("0000/014.png"),
+    }
+
+
 def test_batch_render_crosses_subfolder(tmp_path, executable):
     """Batched output directories advance correctly at the 999 -> 1000 boundary."""
     scene = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
