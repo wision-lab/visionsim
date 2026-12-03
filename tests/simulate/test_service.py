@@ -75,7 +75,12 @@ def test_skipped_render_does_not_apply_transient_frame(monkeypatch):
         _outputs={},
         _warned_no_outputs=True,
         root_path="unused",
+        _frame_indices=lambda frame: (0, str(frame)),
+        _frame_output_paths=lambda frame: {},
+        _set_output_locations=lambda frame: None,
+        _warn_if_no_outputs=lambda: None,
         _save_metadata=lambda **kwargs: None,
+        _save_frame_metadata=lambda frame: None,
         exposed_camera_extrinsics=lambda: SimpleNamespace(tolist=list),
         exposed_camera_info=lambda: None,
     )
