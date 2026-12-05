@@ -3,9 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from visionsim.simulate.blender import BlenderClient
+from visionsim.simulate.blender import BlenderClient, BlenderService
 from visionsim.simulate.config import CyclesConfig, EeveeConfig
-from visionsim.simulate.engines import is_software_renderer
 
 SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
 
@@ -32,7 +31,7 @@ def test_eevee_config_rejects_invalid_samples():
     ],
 )
 def test_is_software_renderer(renderer, expected):
-    assert is_software_renderer(renderer) is expected
+    assert BlenderService._is_software_renderer(renderer) is expected
 
 
 def test_cycles_config_defaults():

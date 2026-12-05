@@ -989,6 +989,10 @@ class BlenderService(rpyc.Service):
         """
 
     @staticmethod
+    def _is_software_renderer(renderer: str) -> bool:
+        """Return whether a Blender GPU renderer string is a software rasterizer."""
+
+    @staticmethod
     def _select_devices(devices: Iterable[Any], device_type: str, use_cpu: bool) -> list[Any]:
         """Pick the devices of the requested type, plus the CPU when ``use_cpu`` is set.
 

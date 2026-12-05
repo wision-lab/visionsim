@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from visionsim.simulate.config import ThermalConfig
-from visionsim.simulate.engines import is_software_renderer
 from visionsim.types import FILE, RENDER_ENGINES
 
 # Import only when type checking as to not introduce
@@ -2361,6 +2360,12 @@ class BlenderService(rpyc.Service):
         self._use_animation = enable
 
     @staticmethod
+    def _is_software_renderer(renderer: str) -> bool:
+        """Return whether a Blender GPU renderer string is a software rasterizer."""
+        renderer = renderer.lower()
+        return any(name in renderer for name in ("llvmpipe", "softpipe", "swrast", "software"))
+
+    @staticmethod
     def _select_devices(devices: Iterable[Any], device_type: str, use_cpu: bool) -> list[Any]:
         """Pick the devices of the requested type, plus the CPU when ``use_cpu`` is set.
 
@@ -2408,7 +2413,7 @@ class BlenderService(rpyc.Service):
                 renderer = gpu.platform.renderer_get()
             except Exception:  # noqa: BLE001
                 renderer = ""
-            if renderer and is_software_renderer(renderer):
+            if renderer and self._is_software_renderer(renderer):
                 self.log.warning(f"EEVEE is using software rendering ({renderer}).")
 
         self.log.info(f"Using render engine {resolved}.")
@@ -2862,10 +2867,6 @@ class BlenderService(rpyc.Service):
                     node.base_path = str(target)
                 if staging_root is None:
                     slot.name = f"{frame_index}{Path(slot.name).suffix}"
-
-        if staging_root is None:
-            for path in self._frame_output_paths(frame).values():
-                path.parent.mkdir(parents=True, exist_ok=True)
 
     def _save_frame_metadata(self, frame: int) -> None:
         paths = self._frame_output_paths(frame)
