@@ -82,7 +82,7 @@ def _prepare_render_job(
         logger.warning("Clients resolved to different render engines: %s.", ", ".join(engines))
 
     if "EEVEE" in engines:
-        if raw_ids and not raw_include_all:
+        if raw_ids:
             raise RuntimeError("EEVEE does not support segmentation or material maps; use Cycles.")
         if raw_include_all:
             logger.warning("EEVEE does not support segmentation or material maps; skipping them.")

@@ -1,11 +1,15 @@
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from visionsim.dataset import Dataset
+from visionsim.simulate.blender import BlenderClient
 from visionsim.simulate.config import RenderConfig
 from visionsim.simulate.job import _prepare_render_job
+
+SCENE = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
 
 
 @pytest.mark.parametrize(
@@ -51,9 +55,19 @@ def test_eevee_exr_shapes(eevee_dataset, subdir, shape, auto_collapse):
         assert Dataset.load_data(file, auto_collapse=auto_collapse).shape == shape
 
 
-def test_eevee_has_no_id_outputs(eevee_dataset):
-    assert not (eevee_dataset / "segmentations").exists()
-    assert not (eevee_dataset / "materials").exists()
+def test_eevee_explicit_ids_raise_on_client(tmp_path, executable):
+    if sys.platform == "win32":
+        pytest.skip("Headless EEVEE rendering is not supported on Windows")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(SCENE.resolve(), tmp_path)
+        try:
+            client.set_engine("EEVEE")
+        except RuntimeError as exc:
+            pytest.skip(str(exc))
+
+        with pytest.raises(RuntimeError, match="EEVEE does not support"):
+            client.include_segmentations()
 
 
 def test_eevee_explicit_ids_raise(tmp_path):
@@ -74,3 +88,12 @@ def test_eevee_include_all_skips_ids(tmp_path):
 
     client.include_segmentations.assert_not_called()
     client.include_materials.assert_not_called()
+
+
+def test_eevee_explicit_ids_with_include_all_raise(tmp_path):
+    client = MagicMock()
+    client.set_engine.return_value = "EEVEE"
+    config = RenderConfig(engine="EEVEE", include_all=True, include_segmentations=True)
+
+    with pytest.raises(RuntimeError, match="EEVEE does not support"):
+        _prepare_render_job(client, Path("scene.blend"), tmp_path, config)
