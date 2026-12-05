@@ -23,6 +23,8 @@ Changed
 
 - Cycles settings moved under ``config.cycles``: ``device_type``, ``adaptive_threshold``,
   ``max_samples``, and ``use_denoising``. CLI flags become ``--config.cycles.*``.
+  Python callers must construct ``RenderConfig(cycles=CyclesConfig(...))`` instead of
+  passing those fields directly to ``RenderConfig``.
 - Multi-frame renders now batch contiguous frames through Blender's animation loop instead
   of issuing one still render per frame, avoiding repeated render-engine initialization.
   Output paths, metadata, skip handling, and thermal fallback are unchanged. Multi-client

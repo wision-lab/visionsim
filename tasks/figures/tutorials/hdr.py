@@ -114,7 +114,7 @@ NODES = (
             "visionsim blender.render-frame attic.blend hdr/attic-frame/"
             f" --frame {FRAME}"
             f" --config.resolution-percentage={RESOLUTION_PERCENTAGE}"
-            f" --config.max-samples={MAX_SAMPLES}"
+            f" --config.cycles.max-samples={MAX_SAMPLES}"
             " --config.frames.file-format OPEN_EXR --config.frames.bit-depth 32"
             " --config.frames.exr-codec ZIP{executable}{force}",
         ),

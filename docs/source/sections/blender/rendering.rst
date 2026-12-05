@@ -47,7 +47,10 @@ Performance Benchmarking
 ------------------------
 
 EEVEE and Cycles do not produce equivalent images, so compare them on the same scene,
-resolution, frame range, sample counts, and output settings:
+resolution, frame range, and output settings. Their sampling defaults also differ:
+Cycles uses up to 256 samples with denoising, while EEVEE uses 64 TAA samples. Pass
+``--config.cycles.max-samples`` and ``--config.eevee.samples`` explicitly when sample
+counts matter to the comparison:
 
 .. code-block:: bash
 
