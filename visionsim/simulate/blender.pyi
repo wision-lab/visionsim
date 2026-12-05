@@ -1187,6 +1187,44 @@ class BlenderService(rpyc.Service):
             step (int | None, optional): frame interval. Defaults to None.
         """
 
+    def _frame_indices(self, frame: int) -> tuple[str, str]:
+        """Return the subfolder and filename stem for a frame."""
+
+    def _warn_if_no_outputs(self) -> None: ...
+    def _frame_output_paths(self, frame: int) -> dict[str, Path]:
+        """Return the expected output path for every registered output at ``frame``."""
+
+    def _set_output_locations(self, frame: int, *, staging_root: Path | None = None) -> None:
+        """Point outputs at ``frame``.
+
+        ``staging_root`` redirects writes into a per-frame staging directory. In that
+        mode ``slot.name`` is deliberately left unchanged: Blender versions differ in
+        how they expand it, and the staged file is renamed to the canonical path later.
+        Only its extension is used when computing that final path.
+
+        Final paths are computed separately by :meth:`_frame_output_paths`.
+        """
+
+    def _save_frame_metadata(self, frame: int) -> None: ...
+    @contextmanager
+    def _temporary_scene_range(self, start: int, end: int, step: int) -> Iterator[None]:
+        """Temporarily set the scene frame range."""
+
+    @contextmanager
+    def _preserve_render_filepath(self) -> Iterator[None]:
+        """Restore the scene render filepath after a batch changes it."""
+
+    def _render_batch(
+        self, frame_start: int, frame_end: int, frame_step: int, update_fn: UpdateFn | None = None
+    ) -> None:
+        """Render one contiguous run through Blender's animation loop.
+
+        Outputs go to per-frame staging directories because Blender versions differ in
+        how they expand file-output filenames. Each frame is renamed to the canonical
+        dataset path in ``render_post``; the next frame's directory is staged there too.
+        Without a composites output, the main render result is also staged and discarded.
+        """
+
     @require_initialized_service
     def exposed_render_current_frame(self, allow_skips: bool = True, dry_run: bool = False) -> None:
         """Generates a single frame in Blender at the current camera location,

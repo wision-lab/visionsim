@@ -26,6 +26,17 @@ _DEFAULT_PRAGMAS = {
     "ignore_check_constraints": 0,
     "synchronous": 0,
 }
+_CONNECTION_PRAGMAS = {key: value for key, value in _DEFAULT_PRAGMAS.items() if key != "journal_mode"}
+_SQLITE_TIMEOUT_SECONDS: int = 30
+
+
+def _sqlite_database(path: str | Path) -> SqliteDatabase:
+    """Open a SQLite database and put it in WAL mode once."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    db = SqliteDatabase(str(path), pragmas=_CONNECTION_PRAGMAS, timeout=_SQLITE_TIMEOUT_SECONDS)
+    with db.connection_context():
+        db.execute_sql("PRAGMA journal_mode=wal")
+    return db
 
 
 class _BaseModel(Model):

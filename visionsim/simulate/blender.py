@@ -81,9 +81,8 @@ import numpy as np
 import rpyc  # type: ignore
 import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
-from peewee import SqliteDatabase
 
-from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
+from visionsim.simulate.schema import _MODELS, _Camera, _Data, _Frame, _sqlite_database
 
 # Enable server-side logging
 logging.basicConfig(level=logging.WARNING, format="%(message)s", datefmt="[%X]", handlers=handlers)
@@ -663,7 +662,7 @@ class BlenderService(rpyc.Service):
             self.log.info(f"Database at {db_path} already exists, overwriting...")
             db_path.unlink()
 
-        db = SqliteDatabase(str(db_path), pragmas=_DEFAULT_PRAGMAS)
+        db = _sqlite_database(db_path)
         self._outputs[subpath] = (node, slot, db, camera_defaults)
 
     def _include_output(
@@ -2939,12 +2938,12 @@ class BlenderService(rpyc.Service):
                     (source,) = sources
                     final_path.parent.mkdir(parents=True, exist_ok=True)
                     source.replace(final_path)
+                if current + frame_step <= frame_end:
+                    self._set_output_locations(current + frame_step, staging_root=staging_root)
                 self._save_frame_metadata(current)
 
                 if update_fn is not None:
                     update_fn(advance=1)
-                if current + frame_step <= frame_end:
-                    self._set_output_locations(current + frame_step, staging_root=staging_root)
 
             with ExitStack() as stack:
                 bpy.app.handlers.render_post.append(_post)
@@ -3284,7 +3283,7 @@ class BlenderService(rpyc.Service):
             if (db_path := blasts / "transforms.db").exists():
                 self.log.info(f"Database at {db_path} already exists, overwriting...")
                 db_path.unlink()
-            self._outputs["playblast"] = (None, None, SqliteDatabase(db_path, pragmas=_DEFAULT_PRAGMAS), {})
+            self._outputs["playblast"] = (None, None, _sqlite_database(db_path), {})
 
         # Render, letting any error (e.g. no GL context, missing ffmpeg) propagate from Blender itself.
         # Viewport rendering needs a live window/3D-viewport context, which is invalidated by loading

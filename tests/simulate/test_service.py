@@ -189,3 +189,56 @@ def test_include_ids_warns_for_non_cycles_non_eevee(monkeypatch):
     BlenderService._include_ids(service, "segmentations")
 
     assert warnings == ["Cannot produce segmentations map when not using CYCLES."]
+
+
+def test_render_frames_batches_contiguous_frames():
+    batches = []
+    service = SimpleNamespace(
+        _initialized=True,
+        _use_animation=False,
+        scene=SimpleNamespace(frame_start=0, frame_end=0, frame_step=1, frame_current=0),
+        _thermal_radiance=None,
+        _thermal_transient=None,
+        _thermal_atlas_plan=None,
+        _outputs={},
+        _warn_if_no_outputs=lambda: None,
+        _render_batch=lambda start, end, step, update_fn=None: batches.append((start, end, step)),
+    )
+
+    BlenderService.exposed_render_frames(service, [10, 11, 12], allow_skips=False)
+
+    assert batches == [(10, 12, 1)]
+
+
+def test_render_frames_does_not_batch_non_contiguous_frames():
+    batches = []
+    rendered = []
+    service = SimpleNamespace(
+        _initialized=True,
+        _use_animation=False,
+        scene=SimpleNamespace(frame_start=0, frame_end=0, frame_step=1, frame_current=0),
+        _thermal_radiance=None,
+        _thermal_transient=None,
+        _thermal_atlas_plan=None,
+        _outputs={},
+        _warn_if_no_outputs=lambda: None,
+        _render_batch=lambda *args, **kwargs: batches.append(args),
+        exposed_render_frame=lambda frame, **kwargs: rendered.append(frame),
+    )
+
+    BlenderService.exposed_render_frames(service, [10, 11, 13], allow_skips=False)
+
+    assert batches == []
+    assert rendered == [10, 11, 13]
+
+
+def test_render_frames_assigns_contiguous_client_chunks():
+    clients = BlenderClients(BlenderClient(("localhost", 1)), BlenderClient(("localhost", 2)))
+    calls = []
+    for client in clients:
+        client.conn = object()
+        client.render_frames_async = lambda frames, **kwargs: calls.append(list(frames))
+
+    clients.render_frames([10, 11, 12, 13, 14])
+
+    assert calls == [[10, 11, 12], [13, 14]]

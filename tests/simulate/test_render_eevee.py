@@ -97,3 +97,16 @@ def test_eevee_explicit_ids_with_include_all_raise(tmp_path):
 
     with pytest.raises(RuntimeError, match="EEVEE does not support"):
         _prepare_render_job(client, Path("scene.blend"), tmp_path, config)
+
+
+def test_engine_selected_before_settings(tmp_path):
+    client = MagicMock()
+    client.set_engine.return_value = "EEVEE"
+    config = RenderConfig(engine="EEVEE", include_frames=True)
+
+    _prepare_render_job(client, Path("scene.blend"), tmp_path, config)
+
+    names = [call[0] for call in client.method_calls]
+    assert names.index("set_engine") < names.index("cycles_settings")
+    assert names.index("set_engine") < names.index("eevee_settings")
+    assert names.index("set_engine") < names.index("include_frames")

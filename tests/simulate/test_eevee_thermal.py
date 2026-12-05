@@ -1,8 +1,10 @@
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
+from visionsim.dataset import Dataset
 from visionsim.simulate.blender import BlenderClient
 
 SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
@@ -30,4 +32,7 @@ def test_eevee_thermal_restores_engine(tmp_path, executable):
     for subdir in ("temperature", "thermal_radiance"):
         files = list((tmp_path / subdir).rglob("*.exr"))
         assert files, f"{subdir} output is missing"
-        assert all(path.stat().st_size > 0 for path in files)
+        for path in files:
+            data = Dataset.load_data(path)
+            assert data.shape == (32, 32, 1)
+            assert np.isfinite(data).all()
