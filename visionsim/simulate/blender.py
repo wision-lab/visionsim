@@ -1320,8 +1320,11 @@ class BlenderService(rpyc.Service):
         # TODO: Enable assignment of custom IDs for certain objects via a dictionary.
 
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family != "CYCLES":
+        if family == "EEVEE":
             raise RuntimeError(f"EEVEE does not support object/material index passes; use Cycles for {id_type}.")
+        if family != "CYCLES":
+            self.log.warning(f"Cannot produce {id_type} map when not using CYCLES.")
+            return
 
         if id_type == "segmentations":
             self.view_layer.use_pass_object_index = True

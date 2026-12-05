@@ -28,7 +28,8 @@ Many types of ground truth annotations can be generated, some during the main re
    is Cycles-only.
 
    Select the engine with ``--config.engine CYCLES`` or ``--config.engine EEVEE``. The
-   default inherits the blend file.
+   default inherits the blend file. Legacy EEVEE scenes on Blender 3.6--4.1 are unsupported
+   and fail explicitly; select CYCLES for those files.
 
 |
 

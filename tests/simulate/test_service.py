@@ -171,3 +171,21 @@ def test_no_outputs_skips_batch_when_allow_skips():
 
     assert batches == []
     assert rendered == [1, 2]
+
+
+def test_include_ids_warns_for_non_cycles_non_eevee(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(
+        "visionsim.simulate.blender.resolve_engine",
+        lambda *_: (None, "BLENDER_WORKBENCH"),
+        raising=False,
+    )
+    service = SimpleNamespace(
+        _initialized=True,
+        scene=SimpleNamespace(render=SimpleNamespace(engine="BLENDER_WORKBENCH")),
+        log=SimpleNamespace(warning=warnings.append),
+    )
+
+    BlenderService._include_ids(service, "segmentations")
+
+    assert warnings == ["Cannot produce segmentations map when not using CYCLES."]
