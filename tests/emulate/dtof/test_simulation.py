@@ -295,7 +295,7 @@ def test_transient_pulse_width_in_seconds_conserves_flux(depth):
     assert tr.argmax().item() == int(depth * 10)
     # A pulse of 4 bin durations is the same as a 4-bin kernel.
     unshaped = _transients(np.array([depth]), np.array([0.8]), **kwargs)
-    assert torch.allclose(tr, apply_irf(unshaped, 4.0), atol=1e-6)
+    assert torch.allclose(tr, apply_irf(unshaped, make_irf(4.0)), atol=1e-6)
 
 
 @pytest.mark.parametrize("width", [2.0, 4.0, 10.0])
@@ -321,17 +321,18 @@ def test_apply_irf_is_circular_with_requested_width():
     # A spike in the last bin leaks its tail into the first bins instead of losing it.
     x = torch.zeros(1, 400)
     x[0, 399] = 1.0
-    assert apply_irf(x, 0.0) is x
-    y = apply_irf(x, 12.0)[0]
+    y = apply_irf(x, make_irf(12.0))[0]
     assert y.sum().item() == pytest.approx(1.0, rel=1e-5)
     assert y[:5].sum().item() > 0.1
     # A kernel longer than the window still conserves flux.
     z = torch.rand(2, 5)
-    assert torch.allclose(apply_irf(z, 12.0).sum(-1), z.sum(-1), rtol=1e-5)
+    assert torch.allclose(apply_irf(z, make_irf(12.0)).sum(-1), z.sum(-1), rtol=1e-5)
     # Measured FWHM matches the request.
     mid = torch.zeros(1, 400)
     mid[0, 200] = 1.0
-    assert (apply_irf(mid, 10.0)[0] > apply_irf(mid, 10.0).max() / 2).sum().item() == pytest.approx(10, abs=1.5)
+    assert (apply_irf(mid, make_irf(10.0))[0] > apply_irf(mid, make_irf(10.0)).max() / 2).sum().item() == pytest.approx(
+        10, abs=1.5
+    )
 
 
 def test_make_irf_normalized_and_symmetric():
@@ -543,6 +544,9 @@ def test_emulate_dtof_validation():
     for n_hist_bins in (0, -8, 8.5, 128):
         with pytest.raises(ValueError, match="n_hist_bins must be an integer"):
             _emulate(depth, albedo, n_hist_bins=n_hist_bins, **base)
+    for chunk_size in (0, -3, 2.5):
+        with pytest.raises(ValueError, match="chunk_size"):
+            _emulate(depth, albedo, chunk_size=chunk_size, **base)
     with pytest.raises(ValueError, match="exact multiple"):
         _emulate(depth, albedo, n_hist_bins=10, **base)
     with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
@@ -572,3 +576,33 @@ def test_emulate_dtof_output_keeps_spatial_shape(readout):
     assert ewh.shape == (2, 2, 32)
     assert ewh_1d.shape == (4, 32)
     assert np.allclose(ewh.reshape(-1, 32), ewh_1d)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_scene_emulation_runs_on_cuda():
+    depths = torch.tensor([[2.0, 4.0]], device="cuda")
+    albedos = torch.ones_like(depths)
+    generator = torch.Generator(device="cuda")
+    generator.manual_seed(3)
+    kwargs = dict(n_pulses=200, n_hist_bins=8, dead_time_bins=4, **SCENE)
+    out = _emulate(depths, albedos, readout="monte-carlo", generator=generator, **kwargs)
+    assert out.shape == (1, 2, 8)
+    assert np.all(out >= 0) and np.all(out == np.floor(out))
+    expected = _emulate(depths.cpu(), albedos.cpu(), readout="expected", **kwargs)
+    assert expected.shape == (1, 2, 8)
+
+
+def test_apply_irf_validates_kernel():
+    with pytest.raises(ValueError, match="odd-length"):
+        apply_irf(torch.zeros(1, 8), torch.ones(4))
+    with pytest.raises(ValueError, match="odd-length"):
+        apply_irf(torch.zeros(1, 8), torch.ones(3, 1))
+
+
+def test_emulate_dtof_chunk_size_is_expected_invariant():
+    depth = np.array([[1.0, 2.0], [3.0, 4.0]])
+    albedo = np.full((2, 2), 0.5)
+    kwargs = {"n_pulses": 200, "n_hist_bins": 8, "dead_time_bins": 4, "readout": "expected"}
+    whole = _emulate(depth, albedo, **SCENE, **kwargs)
+    chunked = _emulate(depth, albedo, chunk_size=1, **SCENE, **kwargs)
+    np.testing.assert_allclose(whole, chunked, rtol=1e-5, atol=1e-6)

@@ -1,5 +1,6 @@
 """dToF (direct time-of-flight) sensor emulation."""
 
+from .geometry import ToFGeometry
 from .histogrammers import (
     Acquisition,
     expected_detections,
@@ -9,7 +10,6 @@ from .histogrammers import (
 )
 from .simulation import (
     Readout,
-    ToFGeometry,
     apply_irf,
     calculate_transients,
     emulate_dtof,
