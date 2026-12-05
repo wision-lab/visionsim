@@ -2884,6 +2884,15 @@ class BlenderService(rpyc.Service):
         finally:
             self.scene.frame_start, self.scene.frame_end, self.scene.frame_step = original
 
+    @contextmanager
+    def _preserve_render_filepath(self) -> Iterator[None]:
+        """Restore the scene render filepath after a batch changes it."""
+        original = self.scene.render.filepath
+        try:
+            yield
+        finally:
+            self.scene.render.filepath = original
+
     def _render_batch(
         self, frame_start: int, frame_end: int, frame_step: int, update_fn: UpdateFn | None = None
     ) -> None:
@@ -2892,13 +2901,21 @@ class BlenderService(rpyc.Service):
         Outputs go to per-frame staging directories because Blender versions differ in
         how they expand file-output filenames. Each frame is renamed to the canonical
         dataset path in ``render_post``; the next frame's directory is staged there too.
+        Without a composites output, the main render result is also staged and discarded.
         """
         self.root_path.mkdir(parents=True, exist_ok=True)
         with (
             self._temporary_scene_range(frame_start, frame_end, frame_step),
+            self._preserve_render_filepath(),
             tempfile.TemporaryDirectory(prefix=".visionsim-batch-", dir=self.root_path) as staging,
         ):
             staging_root = Path(staging)
+            if "composites" not in self._outputs:
+                # Animation rendering always writes the main result to
+                # ``scene.render.filepath``; keep it disposable.
+                main = staging_root / "main"
+                main.mkdir(parents=True, exist_ok=True)
+                self.scene.render.filepath = str(main) + os.sep
             self._set_output_locations(frame_start, staging_root=staging_root)
 
             def _post(scene: bpy.types.Scene, *_: Any) -> None:
@@ -3099,9 +3116,12 @@ class BlenderService(rpyc.Service):
             )
             # Leave existing files to the per-frame path so its skip and metadata
             # semantics are preserved.
-            skip_existing = allow_skips and any(
-                paths and all(path.exists() for path in paths.values())
-                for paths in (self._frame_output_paths(frame) for frame in ordered)
+            skip_existing = allow_skips and (
+                not self._outputs
+                or any(
+                    all(path.exists() for path in paths.values())
+                    for paths in (self._frame_output_paths(frame) for frame in ordered)
+                )
             )
             if is_contiguous and not skip_existing:
                 self._warn_if_no_outputs()
@@ -3969,6 +3989,9 @@ class BlenderClients(tuple):
         Raises:
             RuntimeError: raised if trying to render frames beyond blender's limits.
         """
+        # An empty client collection has nothing to render; divmod would divide by zero.
+        if not self:
+            return
 
         # Set total number of steps, disable updates of total from child processes
         def ignore_total(*args, total=None, **kwargs):
@@ -4049,7 +4072,7 @@ class BlenderClients(tuple):
 
     def wait(self) -> None:
         """Wait for all clients at once."""
-        awaitables = [client.awaitable for client in self]
+        awaitables = [client.awaitable for client in self if client.awaitable is not None]
 
         while awaitables:
             awaitables = [a for a in awaitables if a._waiting()]
