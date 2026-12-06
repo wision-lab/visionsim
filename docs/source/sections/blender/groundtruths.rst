@@ -31,6 +31,10 @@ Many types of ground truth annotations can be generated, some during the main re
    default inherits the blend file. Legacy EEVEE scenes on Blender 3.6--4.1 are unsupported
    and fail explicitly; select CYCLES for those files.
 
+   EEVEE and Cycles are not numerically interchangeable. Depth, normal, and point passes
+   are close for visible surfaces but differ at edges and background, while flow and the
+   lighting passes are approximate. Use one engine per dataset.
+
 |
 
 Composite Frames
