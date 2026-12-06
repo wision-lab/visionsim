@@ -60,6 +60,13 @@ def _resolve_autoscale(config: RenderConfig) -> RenderConfig:
     if not config.autoscale:
         return config
 
+    if config.engine == "EEVEE":
+        _log.warning("Cannot autoscale EEVEE render jobs on one GPU; using a single render job.")
+        config.autoscale = False
+        config.max_job_vram = None
+        config.jobs = 1
+        return config
+
     if config.max_job_vram is None:
         raise ValueError("Autoscaling requires `max_job_vram`, the VRAM budget per job (e.g. `8GB`).")
     if config.max_job_vram <= 0:

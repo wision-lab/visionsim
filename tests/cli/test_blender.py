@@ -97,3 +97,11 @@ def test_autoscale_single_gpu_divides_free_vram(monkeypatch):
 
     assert config.jobs == 4
     assert config.autoscale
+
+
+def test_autoscale_eevee_forces_single_job(caplog):
+    config = cli._resolve_autoscale(RenderConfig(engine="EEVEE", autoscale=True))
+
+    assert config.jobs == 1
+    assert not config.autoscale
+    assert "Cannot autoscale EEVEE" in caplog.text
