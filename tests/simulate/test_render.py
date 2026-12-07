@@ -215,6 +215,11 @@ def test_fisheye_conversion_exports_opencv(tmp_path_factory, executable, pano_sc
         assert info["provenance"]["source"] == panorama_type
         assert info["provenance"]["blender_camera"]["fisheye_lens"] == 18.0
         assert info["provenance"]["fit"]["max_error_px"] < 0.1
+        if panorama_type == "FISHEYE_EQUIDISTANT":
+            fov = info["provenance"]["blender_camera"]["fisheye_fov"]
+            assert info["fl_x"] == pytest.approx(info["w"] / fov)
+            assert info["fl_y"] == pytest.approx(info["h"] / fov)
+            assert all(info[key] == 0.0 for key in ("k1", "k2", "k3", "k4"))
 
 
 def test_perspective_camera_info_declares_opencv(tmp_path_factory, executable):

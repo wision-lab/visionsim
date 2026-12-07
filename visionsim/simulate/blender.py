@@ -2668,11 +2668,7 @@ class BlenderService(rpyc.Service):
                 shift_y=camera.shift_y,
             )
         elif converted:
-            # Blender's fisheye_lens is the focal length in millimetres for these projections.
             fisheye_lens = float(pano_attr("fisheye_lens"))
-            if fisheye_lens <= 0 or not np.isfinite(fisheye_lens):
-                raise RuntimeError(f"Fisheye lens focal length must be positive, got {fisheye_lens}.")
-
             eff_w, eff_h = _fisheye_sensor_dimensions(
                 sensor_width=camera.sensor_width,
                 sensor_height=camera.sensor_height,
@@ -2682,30 +2678,44 @@ class BlenderService(rpyc.Service):
                 pixel_aspect_x=pixel_aspect_x,
                 pixel_aspect_y=pixel_aspect_y,
             )
-            sensor_radius = float(np.hypot(eff_w / 2, eff_h / 2))
             if panorama_type == "FISHEYE_EQUIDISTANT":
-                max_radius = min(sensor_radius, fisheye_lens * fov / 2)
-                radius = np.linspace(0.0, max_radius, 1024)
-                theta = radius / fisheye_lens
+                # This projection ignores lens and sensor size; FOV maps linearly to the image.
+                if fov <= 0 or not np.isfinite(fov):
+                    raise ValueError(f"Field of view must be positive and finite, got {fov}.")
+                fitted = {
+                    "fl_x": w / fov,
+                    "fl_y": h / fov,
+                    "cx": (0.5 - camera.shift_x) * w,
+                    "cy": (0.5 + camera.shift_y) * h,
+                    "k1": 0.0,
+                    "k2": 0.0,
+                    "k3": 0.0,
+                    "k4": 0.0,
+                    "focal_scale": eff_w / fov,
+                    "max_error_px": 0.0,
+                }
             else:
+                # Blender's fisheye_lens is the focal length in millimetres for equisolid.
+                if fisheye_lens <= 0 or not np.isfinite(fisheye_lens):
+                    raise RuntimeError(f"Fisheye lens focal length must be positive, got {fisheye_lens}.")
+                sensor_radius = float(np.hypot(eff_w / 2, eff_h / 2))
                 max_radius = min(sensor_radius, 2 * fisheye_lens * np.sin(fov / 4))
                 radius = np.linspace(0.0, max_radius, 1024)
                 theta = 2 * np.arcsin(radius / (2 * fisheye_lens))
-
-            fitted = _fit_opencv_fisheye_from_mapping(
-                radius=radius,
-                theta=theta,
-                fov=fov,
-                eff_w=eff_w,
-                eff_h=eff_h,
-                width=w,
-                height=h,
-                shift_x=camera.shift_x,
-                shift_y=camera.shift_y,
-            )
+                fitted = _fit_opencv_fisheye_from_mapping(
+                    radius=radius,
+                    theta=theta,
+                    fov=fov,
+                    eff_w=eff_w,
+                    eff_h=eff_h,
+                    width=w,
+                    height=h,
+                    shift_x=camera.shift_x,
+                    shift_y=camera.shift_y,
+                )
             if not self._pano_conversion_warned:
                 self.log.warning(
-                    f"Converting {panorama_type} panorama to a fisheye polynomial "
+                    f"Converting {panorama_type} panorama to an OpenCV fisheye model "
                     f"({fitted['max_error_px']:.3f} px max error)."
                 )
                 self._pano_conversion_warned = True
