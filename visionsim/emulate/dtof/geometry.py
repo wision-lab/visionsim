@@ -30,6 +30,11 @@ class ToFGeometry:
     n_period_bins: int
     """Number of bins spanning the unambiguous range."""
 
+    @property
+    def bin_width_s(self) -> float:
+        """Duration of one time bin, in seconds."""
+        return self.period_s / self.n_period_bins
+
     @staticmethod
     def _resolve(
         *,

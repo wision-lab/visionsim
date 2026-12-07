@@ -14,8 +14,9 @@ from torch import Tensor
 from visionsim.emulate.dtof.geometry import ToFGeometry
 from visionsim.emulate.dtof.histogrammers import (
     Acquisition,
-    _check_dead_time_bins,
+    _check_acquisition,
     _check_hist_bins,
+    dead_time_to_bins,
     expected_detections,
     simulate_histogram,
 )
@@ -95,10 +96,10 @@ def apply_irf(transients: Tensor, irf: Tensor) -> Tensor:
 
 
 def calculate_transients(
-    depths: Tensor | npt.NDArray,
-    albedos: Tensor | npt.NDArray,
-    ambient: Tensor | npt.NDArray | float | None = None,
+    depths: Tensor | npt.NDArray | float,
+    albedos: Tensor | npt.NDArray | float,
     *,
+    ambient: Tensor | npt.NDArray | float | None = None,
     geometry: ToFGeometry,
     signal_photons: float = 1.0,
     ambient_photons: float = 4.0,
@@ -124,8 +125,10 @@ def calculate_transients(
     non-finite depths contribute ambient only.
 
     Args:
-        depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
-        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance, finite and non-negative.
+        depths (torch.Tensor | npt.NDArray | float): Depths in metres. A scalar is one pixel;
+            otherwise any shape ``(*spatial,)``.
+        albedos (torch.Tensor | npt.NDArray | float): Per-pixel reflectance, finite and
+            non-negative, matching ``depths``.
         ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights or one
             positive scalar. Defaults to none (uniform).
         geometry (ToFGeometry): Resolved time-of-flight grid.
@@ -138,8 +141,8 @@ def calculate_transients(
             Defaults to 0.0.
 
     Returns:
-        Per-pixel mean photon rate per bin, ``(n_pixels, n_time_bins)``; rows follow flattened
-        ``depths``.
+        Mean photon rate per bin, ``(n_time_bins,)`` for scalar input or
+        ``(n_pixels, n_time_bins)`` otherwise; rows follow flattened ``depths``.
 
     Raises:
         ValueError: If the scene arrays, pulse width, resulting photon rates, or geometry are
@@ -148,8 +151,10 @@ def calculate_transients(
 
     depths = torch.as_tensor(depths, dtype=torch.float32)
     albedos = torch.as_tensor(albedos, dtype=torch.float32)
-    if depths.ndim < 1:
-        raise ValueError(f"depths must be at least 1-D, got shape {tuple(depths.shape)}")
+    single = depths.ndim == 0
+    if single:
+        depths = depths.reshape(1)
+        albedos = albedos.reshape(1)
     if albedos.shape != depths.shape:
         raise ValueError(
             f"albedos and depths must have the same shape, got {tuple(albedos.shape)} and {tuple(depths.shape)}"
@@ -223,21 +228,21 @@ def calculate_transients(
     transients = transients[:, : geometry.n_time_bins]
     if not torch.isfinite(transients).all():
         raise ValueError("photon rates must be finite")
-    return transients
+    return transients[0] if single else transients
 
 
 def emulate_dtof(
-    depths: Tensor | npt.NDArray,
-    albedos: Tensor | npt.NDArray,
-    ambient: Tensor | npt.NDArray | float | None = None,
+    depths: Tensor | npt.NDArray | float,
+    albedos: Tensor | npt.NDArray | float,
     *,
+    ambient: Tensor | npt.NDArray | float | None = None,
     geometry: ToFGeometry,
     signal_photons: float = 1.0,
     ambient_photons: float = 4.0,
     reference_depth: float | None = 1.0,
     n_pulses: int = 1000,
     n_hist_bins: int | None = None,
-    dead_time_bins: int = 10,
+    dead_time: float = 0.0,
     acquisition: Acquisition = "free-running",
     readout: Readout = "monte-carlo",
     pulse_width_s: float = 0.0,
@@ -251,12 +256,14 @@ def emulate_dtof(
     Monte-Carlo photon sampling or the analytical expectation. The result is a histogram of detected
     photons, not a transient.
 
-    Synchronous acquisition records at most one photon per cycle and ignores ``dead_time_bins``; a
+    Synchronous acquisition records at most one photon per cycle and ignores ``dead_time``; a
     gated range narrower than the unambiguous range drops returns outside it.
 
     Args:
-        depths (torch.Tensor | npt.NDArray): Depths in metres, arbitrary shape ``(*spatial,)``.
-        albedos (torch.Tensor | npt.NDArray): Per-pixel reflectance, finite and non-negative.
+        depths (torch.Tensor | npt.NDArray | float): Depths in metres. A scalar is one pixel;
+            otherwise any shape ``(*spatial,)``.
+        albedos (torch.Tensor | npt.NDArray | float): Per-pixel reflectance, finite and
+            non-negative, matching ``depths``.
         ambient (torch.Tensor | npt.NDArray | float, optional): Per-pixel ambient weights or one
             positive scalar. Defaults to none (uniform).
         geometry (ToFGeometry): Resolved time-of-flight grid.
@@ -267,8 +274,9 @@ def emulate_dtof(
             Defaults to 1.0.
         n_pulses (int, optional): Laser cycles per frame. Defaults to 1000.
         n_hist_bins (int, optional): EWH bins; must divide ``n_time_bins``. Defaults to all bins.
-        dead_time_bins (int, optional): Non-paralyzable dead time in bins; ignored for synchronous
-            acquisition. Defaults to 10.
+        dead_time (float, optional): Non-paralyzable dead time in seconds (``10e-9`` is 10 ns),
+            rounded to whole time bins with a warning if that changes it. Ignored for synchronous
+            acquisition. Defaults to 0.0.
         acquisition (Acquisition, optional): ``"free-running"`` or ``"synchronous"`` single-hit
             operation. Defaults to ``"free-running"``.
         readout (Readout, optional): ``"monte-carlo"`` for one noisy frame, or ``"expected"`` for the
@@ -284,7 +292,7 @@ def emulate_dtof(
 
     Returns:
         Histogram counts ``(*spatial, n_hist_bins)``: realized counts for ``"monte-carlo"``,
-        steady-state expected counts for ``"expected"``.
+        steady-state expected counts for ``"expected"``. Scalar input returns ``(n_hist_bins,)``.
 
     Raises:
         ValueError: If ``readout``, ``acquisition``, bin counts, ``chunk_size``, scene inputs,
@@ -296,7 +304,8 @@ def emulate_dtof(
     if int(n_pulses) != n_pulses or n_pulses <= 0:
         raise ValueError(f"n_pulses must be a positive integer, got {n_pulses!r}")
     n_pulses = int(n_pulses)
-    dead_time_bins = _check_dead_time_bins(dead_time_bins)
+    if not math.isfinite(dead_time) or dead_time < 0:
+        raise ValueError(f"dead_time must be a non-negative time in seconds, got {dead_time!r}")
     if chunk_size is not None and (int(chunk_size) != chunk_size or chunk_size <= 0):
         raise ValueError(f"chunk_size must be a positive integer or None, got {chunk_size!r}")
     if chunk_size is not None:
@@ -306,18 +315,26 @@ def emulate_dtof(
     if int(n_hist_bins) != n_hist_bins or not 1 <= n_hist_bins <= n_time_bins:
         raise ValueError(f"n_hist_bins must be an integer in [1, {n_time_bins}], got {n_hist_bins!r}")
     n_hist_bins = _check_hist_bins(n_time_bins, int(n_hist_bins))
+    # Round once per scene so per-pixel readout calls do not each warn about it.
+    if _check_acquisition(acquisition):
+        dead_time = dead_time_to_bins(dead_time, geometry.bin_width_s) * geometry.bin_width_s
+    else:
+        dead_time = 0.0
 
-    shape = tuple(depths.shape) if isinstance(depths, Tensor) else np.shape(depths)
+    scalar = torch.as_tensor(depths).ndim == 0
+    shape = () if scalar else (tuple(depths.shape) if isinstance(depths, Tensor) else np.shape(depths))
     transients = calculate_transients(
         depths,
         albedos,
-        ambient,
+        ambient=ambient,
         geometry=geometry,
         signal_photons=signal_photons,
         ambient_photons=ambient_photons,
         reference_depth=reference_depth,
         pulse_width_s=pulse_width_s,
     )
+    if transients.ndim == 1:
+        transients = transients.unsqueeze(0)
 
     chunk = transients.shape[0] if chunk_size is None else min(chunk_size, transients.shape[0])
     ewh = transients.new_empty((transients.shape[0], n_hist_bins), dtype=torch.float32)
@@ -329,11 +346,14 @@ def emulate_dtof(
                 n_pulses=n_pulses,
                 n_hist_bins=n_hist_bins,
                 acquisition=acquisition,
-                dead_time_bins=dead_time_bins,
+                dead_time=dead_time,
+                bin_width=geometry.bin_width_s,
                 generator=generator,
             )
         else:
-            distorted = expected_detections(block, acquisition=acquisition, dead_time_bins=dead_time_bins)
+            distorted = expected_detections(
+                block, acquisition=acquisition, dead_time=dead_time, bin_width=geometry.bin_width_s
+            )
             ewh[start : start + chunk] = (
                 (n_pulses * distorted).reshape(-1, n_hist_bins, n_time_bins // n_hist_bins).sum(dim=-1)
             )

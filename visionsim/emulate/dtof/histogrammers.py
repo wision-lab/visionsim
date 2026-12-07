@@ -2,12 +2,50 @@
 
 from __future__ import annotations
 
+import logging
+import math
 from typing import Literal
 
 import torch
 from torch import Tensor
 
 Acquisition = Literal["free-running", "synchronous"]
+logger = logging.getLogger(__name__)
+
+
+def dead_time_to_bins(dead_time: float, bin_width: float | None) -> int:
+    """Convert a dead time in seconds to a whole number of time bins.
+
+    The simulation is discretized in time bins, so a dead time is rounded to the nearest bin. A
+    warning is logged when this changes the dead time by more than 1e-6 of a bin.
+
+    Args:
+        dead_time (float): Non-paralyzable dead time in seconds (``1e-9`` is 1 ns).
+        bin_width (float, optional): Duration of one time bin in seconds. Not needed when
+            ``dead_time`` is zero.
+
+    Returns:
+        Dead time in whole bins.
+
+    Raises:
+        ValueError: If ``dead_time`` is negative or not finite, or ``bin_width`` is missing or not
+            positive while ``dead_time`` is non-zero.
+    """
+    if not math.isfinite(dead_time) or dead_time < 0:
+        raise ValueError(f"dead_time must be a non-negative time in seconds, got {dead_time!r}")
+    if dead_time == 0:
+        return 0
+    if bin_width is None or not bin_width > 0:
+        raise ValueError(f"bin_width (seconds) must be given and positive to convert dead_time, got {bin_width!r}")
+
+    exact = dead_time / bin_width
+    bins = round(exact)
+    if abs(exact - bins) > 1e-6 * max(exact, 1.0):
+        logger.warning(
+            f"dead_time {dead_time!r} s is {exact:.4g} bins of {bin_width!r} s; "
+            f"rounding to {bins} bins ({bins * bin_width!r} s)"
+        )
+    return bins
 
 
 def _check_rates(rates: Tensor, dtype: torch.dtype, *, batched: bool = False) -> Tensor:
@@ -330,31 +368,34 @@ def simulate_detections(
     n_pulses: int,
     *,
     acquisition: Acquisition = "free-running",
-    dead_time_bins: int = 0,
+    dead_time: float = 0.0,
+    bin_width: float | None = None,
     generator: torch.Generator | None = None,
 ) -> Tensor:
     r"""Simulate single-pixel photon detection timestamps over ``n_pulses`` laser cycles.
 
     Synchronous acquisition arms the receiver at every cycle start and records at most one
-    photon per cycle, so ``dead_time_bins`` has no effect. Free-running acquisition keeps the
-    receiver armed across cycles and applies a non-paralyzable dead time of ``dead_time_bins``
-    bins after every detection.
+    photon per cycle, so ``dead_time`` has no effect. Free-running acquisition keeps the
+    receiver armed across cycles and applies a non-paralyzable dead time of ``dead_time``
+    seconds after every detection.
 
     Dead-time convention: a detection in bin :math:`g` re-arms the receiver at bin
-    :math:`g + d`, with :math:`d` the dead time in bins, so consecutive detections are at least
-    :math:`d` bins apart (:math:`d - 1` bins are blocked). Dead time carries across cycle
-    boundaries, so :math:`d > n_\mathrm{tbins}` is supported. With :math:`d = 0` every photon is
-    detected, so a bin holding several photons yields several detections; with :math:`d \ge 1` a
-    bin yields at most one detection. Photons are drawn sparsely below one mean photon per bin
-    and as a dense per-bin table above it; both are exact.
+    :math:`g + d`, with :math:`d` the dead time rounded to whole bins, so consecutive detections
+    are at least :math:`d` bins apart (:math:`d - 1` bins are blocked). Dead time carries across
+    cycle boundaries, so :math:`d > n_\mathrm{tbins}` is supported. With :math:`d = 0` every
+    photon is detected, so a bin holding several photons yields several detections; with
+    :math:`d \ge 1` a bin yields at most one detection. Photons are drawn sparsely below one mean
+    photon per bin and as a dense per-bin table above it; both are exact.
 
     Args:
         rates (torch.Tensor): 1-D mean photon arrival rate per time bin per laser cycle of a single pixel.
         n_pulses (int): Number of laser cycles to simulate.
         acquisition (Acquisition, optional): ``"free-running"`` or ``"synchronous"`` single-hit
             operation. Defaults to ``"free-running"``.
-        dead_time_bins (int, optional): Non-paralyzable dead time in time bins; ignored for
-            synchronous acquisition. Defaults to 0.
+        dead_time (float, optional): Non-paralyzable dead time in seconds; ignored for synchronous
+            acquisition. Defaults to 0.0.
+        bin_width (float, optional): Duration of one time bin in seconds; required for a non-zero
+            free-running dead time. Defaults to none.
         generator (torch.Generator, optional): Seeded generator on the rates' device. Defaults to none (fresh entropy).
 
     Returns:
@@ -362,13 +403,15 @@ def simulate_detections(
 
     Raises:
         ValueError: If ``rates`` is not 1-D or contains a non-finite value, ``n_pulses`` is not
-            positive, ``acquisition`` is unknown, or ``dead_time_bins`` is not a non-negative
-            integer.
+            positive, ``acquisition`` is unknown, ``dead_time`` is negative, or ``bin_width`` is
+            missing or not positive while ``dead_time`` is non-zero.
     """
     if n_pulses <= 0:
         raise ValueError(f"n_pulses must be > 0, got {n_pulses}")
     rates = _check_rates(rates, torch.float32)
     (n_tbins,) = rates.shape
+    free_running = _check_acquisition(acquisition)
+    dead_time_bins = dead_time_to_bins(dead_time, bin_width) if free_running else 0
 
     _, occupied, occ_counts = _sample_arrivals(rates, n_pulses, generator=generator)
     _, det_flat = _detect_arrivals(
@@ -480,7 +523,8 @@ def expected_detections(
     rates: Tensor,
     *,
     acquisition: Acquisition = "free-running",
-    dead_time_bins: int = 0,
+    dead_time: float = 0.0,
+    bin_width: float | None = None,
 ) -> Tensor:
     r"""Expected single-pixel detections per bin per laser cycle.
 
@@ -506,8 +550,10 @@ def expected_detections(
             single pixel ``(n_time_bins,)`` or a batch ``(n_pixels, n_time_bins)``.
         acquisition (Acquisition, optional): ``"free-running"`` or ``"synchronous"`` single-hit
             operation. Defaults to ``"free-running"``.
-        dead_time_bins (int, optional): Non-paralyzable dead time in time bins; ignored for
-            synchronous acquisition. Defaults to 0.
+        dead_time (float, optional): Non-paralyzable dead time in seconds; ignored for synchronous
+            acquisition. Defaults to 0.0.
+        bin_width (float, optional): Duration of one time bin in seconds; required for a non-zero
+            free-running dead time. Defaults to none.
 
     Returns:
         Expected detections per bin per laser cycle, float32, with the shape of ``rates``. For
@@ -515,7 +561,8 @@ def expected_detections(
 
     Raises:
         ValueError: If ``rates`` is not 1-D/2-D or contains a non-finite value, ``acquisition``
-            is unknown, or ``dead_time_bins`` is not a non-negative integer.
+            is unknown, ``dead_time`` is negative, or ``bin_width`` is missing or not positive
+            while ``dead_time`` is non-zero.
 
     References:
         .. [1] `P. B. Coates, "The correction for photon 'pile-up' in the measurement of
@@ -528,7 +575,7 @@ def expected_detections(
                 2019. <https://doi.org/10.1109/TSP.2019.2914891>`_
     """
     if _check_acquisition(acquisition):
-        return _expected_detections_free_running(rates, dead_time_bins)
+        return _expected_detections_free_running(rates, dead_time_to_bins(dead_time, bin_width))
     phi = _check_rates(rates, torch.float32, batched=True)
     # Flux accumulated strictly before each bin; exp/expm1 keep precision at low flux.
     before = torch.cumsum(phi, dim=-1) - phi
@@ -541,7 +588,8 @@ def simulate_histogram(
     n_pulses: int,
     n_hist_bins: int | None = None,
     acquisition: Acquisition = "free-running",
-    dead_time_bins: int = 0,
+    dead_time: float = 0.0,
+    bin_width: float | None = None,
     generator: torch.Generator | None = None,
 ) -> Tensor:
     """Simulate Monte-Carlo histograms for one pixel or a ``(n_pixels, n_tbins)`` batch.
@@ -552,7 +600,9 @@ def simulate_histogram(
         n_pulses (int): Laser cycles to simulate.
         n_hist_bins (int, optional): Histogram bins; must divide the transient width.
         acquisition (Acquisition, optional): Single-hit mode.
-        dead_time_bins (int, optional): Non-paralyzable dead time; ignored for synchronous.
+        dead_time (float, optional): Non-paralyzable dead time in seconds; ignored for synchronous.
+        bin_width (float, optional): Duration of one time bin in seconds; required for a non-zero
+            free-running dead time.
         generator (torch.Generator, optional): Seeded generator on the rates' device.
 
     Returns:
@@ -561,8 +611,8 @@ def simulate_histogram(
 
     Raises:
         ValueError: If rates are not 1-D/2-D or finite, ``n_pulses`` is not positive,
-            ``acquisition`` is unknown, ``dead_time_bins`` is not a non-negative integer, or
-            ``n_hist_bins`` is invalid.
+            ``acquisition`` is unknown, ``dead_time`` is negative, ``bin_width`` is missing or
+            not positive while ``dead_time`` is non-zero, or ``n_hist_bins`` is invalid.
     """
     single = rates.ndim == 1
     if rates.ndim not in (1, 2):
@@ -573,6 +623,8 @@ def simulate_histogram(
     n_pixels, n_tbins = phi.shape
     n_hist_bins = n_tbins if n_hist_bins is None else n_hist_bins
     n_hist_bins = _check_hist_bins(n_tbins, n_hist_bins)
+    free_running = _check_acquisition(acquisition)
+    dead_time_bins = dead_time_to_bins(dead_time, bin_width) if free_running else 0
     pixel, flat, counts = _sample_arrivals(phi, n_pulses, generator=generator)
     det_pixel, det_flat = _detect_arrivals(
         pixel,

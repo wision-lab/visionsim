@@ -45,7 +45,11 @@ def _transients(*args, **kwargs):
 
 
 def _emulate(*args, **kwargs):
-    return emulate_dtof(*args, geometry=_tof_geometry(kwargs), **kwargs)
+    dead_time_bins = kwargs.pop("dead_time_bins", None)
+    geometry = _tof_geometry(kwargs)
+    if dead_time_bins is not None:
+        kwargs["dead_time"] = dead_time_bins * geometry.bin_width_s
+    return emulate_dtof(*args, geometry=geometry, **kwargs)
 
 
 def test_transient_impulse_bin_and_amplitude():
@@ -68,7 +72,9 @@ def test_transient_ambient_scene_calibration():
     depth = np.full((1, 2), 5.0)
     albedo = np.zeros((1, 2))
     ambient = np.array([[1.0, 3.0]])  # mean-normalized weights: 0.5 and 1.5
-    tr = _transients(depth, albedo, ambient, n_time_bins=10, max_depth=10.0, signal_photons=1.0, ambient_photons=4.0)
+    tr = _transients(
+        depth, albedo, ambient=ambient, n_time_bins=10, max_depth=10.0, signal_photons=1.0, ambient_photons=4.0
+    )
     assert tr.shape == (2, 10)
     # Albedo zero: ambient only, flat across the period, scene-average ambient_photons.
     assert (tr[0] == tr[0, 0]).all() and (tr[1] == tr[1, 0]).all()
@@ -79,14 +85,16 @@ def test_transient_ambient_scene_calibration():
 def test_transient_scalar_ambient_broadcasts_over_scene():
     depth = np.full((2, 2), 5.0)
     albedo = np.full((2, 2), 0.5)
-    uniform = _transients(depth, albedo, None, n_time_bins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0)
+    uniform = _transients(depth, albedo, n_time_bins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0)
     for scalar in (0.7, 3.0):
-        tr = _transients(depth, albedo, scalar, n_time_bins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0)
+        tr = _transients(
+            depth, albedo, ambient=scalar, n_time_bins=8, max_depth=10.0, signal_photons=1.0, ambient_photons=2.0
+        )
         assert torch.equal(tr, uniform)
     with pytest.raises(ValueError, match="reference_depth"):
         _transients(np.zeros((1, 1)), np.zeros((1, 1)), n_time_bins=4, max_depth=10.0, reference_depth=0.0)
     with pytest.raises(ValueError, match="positive mean"):
-        _transients(depth, albedo, 0.0, n_time_bins=8, max_depth=10.0)
+        _transients(depth, albedo, ambient=0.0, n_time_bins=8, max_depth=10.0)
 
 
 def test_transient_depth_wraps_over_max_depth():
@@ -241,9 +249,15 @@ def test_transient_accepts_1d_and_2d_inputs():
     torch.testing.assert_close(tr_1d, tr_2d)
 
 
+def test_transient_accepts_scalar_inputs():
+    tr = _transients(
+        2.5, 0.5, n_time_bins=10, max_depth=10.0, signal_photons=1.0, ambient_photons=0.0, reference_depth=None
+    )
+    assert tr.shape == (10,)
+    assert tr[2].item() == pytest.approx(0.5)
+
+
 def test_transient_validation():
-    with pytest.raises(ValueError, match="at least 1-D"):
-        _transients(np.zeros(()), np.zeros(()), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="same shape"):
         _transients(np.zeros((2, 2)), np.zeros((3, 3)), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="non-negative"):
@@ -253,9 +267,9 @@ def test_transient_validation():
     with pytest.raises(ValueError, match="albedos must be finite and non-negative"):
         _transients(np.ones((1, 1)), np.array([[np.nan]]), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="ambient must be finite and non-negative"):
-        _transients(np.ones((1, 2)), np.ones((1, 2)), np.array([[1.0, -1.0]]), n_time_bins=4, max_depth=10.0)
+        _transients(np.ones((1, 2)), np.ones((1, 2)), ambient=np.array([[1.0, -1.0]]), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="ambient must be finite and non-negative"):
-        _transients(np.ones((1, 2)), np.ones((1, 2)), np.array([[1.0, np.nan]]), n_time_bins=4, max_depth=10.0)
+        _transients(np.ones((1, 2)), np.ones((1, 2)), ambient=np.array([[1.0, np.nan]]), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="photon rates must be finite"):
         _transients(np.ones((1, 1)), np.ones((1, 1)), n_time_bins=4, max_depth=10.0, signal_photons=1e39)
     with pytest.raises(ValueError, match="signal_photons and ambient_photons must be finite"):
@@ -272,7 +286,7 @@ def test_transient_validation():
     )
     assert gain.sum().item() == pytest.approx(2.0)
     with pytest.raises(ValueError, match="positive mean"):
-        _transients(np.zeros((1, 2)), np.zeros((1, 2)), np.zeros((1, 2)), n_time_bins=4, max_depth=10.0)
+        _transients(np.zeros((1, 2)), np.zeros((1, 2)), ambient=np.zeros((1, 2)), n_time_bins=4, max_depth=10.0)
     with pytest.raises(ValueError, match="n_time_bins"):
         _transients(np.zeros((1, 1)), np.zeros((1, 1)), n_time_bins=0, max_depth=10.0)
     with pytest.raises(ValueError, match="max_depth"):
@@ -430,15 +444,23 @@ def _single_pixel_reference(
     depth, albedo, readout, *, n_pulses, n_hist_bins, dead_time_bins, acquisition, generator=None
 ):
     """The scene-level result of a 1-pixel scene, built directly from the single-pixel kernels."""
-    transient = _transients(
-        depth, albedo, None, **{k: v for k, v in SCENE.items() if k != "n_time_bins"}, n_time_bins=32
-    )[0]
+    kwargs = {**SCENE, "n_time_bins": 32}
+    geometry = _tof_geometry(dict(kwargs))
+    transient = _transients(depth, albedo, **{k: v for k, v in SCENE.items() if k != "n_time_bins"}, n_time_bins=32)[0]
+    dead_time = dead_time_bins * geometry.bin_width_s
     if readout == "monte-carlo":
         return simulate_histogram(
-            transient, n_pulses=n_pulses, n_hist_bins=n_hist_bins, dead_time_bins=dead_time_bins,
-            acquisition=acquisition, generator=generator,
-        ).numpy()  # fmt: skip
-    expected = expected_detections(transient, acquisition=acquisition, dead_time_bins=dead_time_bins)
+            transient,
+            n_pulses=n_pulses,
+            n_hist_bins=n_hist_bins,
+            dead_time=dead_time,
+            bin_width=geometry.bin_width_s,
+            acquisition=acquisition,
+            generator=generator,
+        ).numpy()
+    expected = expected_detections(
+        transient, acquisition=acquisition, dead_time=dead_time, bin_width=geometry.bin_width_s
+    )
     return (n_pulses * expected).reshape(n_hist_bins, -1).sum(dim=-1).float().numpy()
 
 
@@ -451,6 +473,20 @@ def test_emulate_dtof_single_pixel_matches_kernels(readout, acquisition):
     ref = _single_pixel_reference(depth, albedo, readout, generator=make_generator(20), **kwargs)
     assert out.shape == (1, 1, 8)
     np.testing.assert_array_equal(out[0, 0], ref)
+
+
+def test_emulate_dtof_accepts_scalar_scene():
+    out = _emulate(
+        2.5,
+        0.5,
+        n_time_bins=16,
+        max_depth=10.0,
+        n_pulses=10,
+        n_hist_bins=4,
+        readout="expected",
+        pulse_width_s=0.0,
+    )
+    assert out.shape == (4,)
 
 
 def test_emulate_dtof_mc_shape_and_integer_counts():
@@ -549,10 +585,9 @@ def test_emulate_dtof_validation():
             _emulate(depth, albedo, chunk_size=chunk_size, **base)
     with pytest.raises(ValueError, match="exact multiple"):
         _emulate(depth, albedo, n_hist_bins=10, **base)
-    with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
-        _emulate(depth, albedo, dead_time_bins=-2, **base)
-    with pytest.raises(ValueError, match="dead_time_bins must be a non-negative"):
-        _emulate(depth, albedo, dead_time_bins=2.5, **base)
+    for dead_time in (-1e-9, float("inf")):
+        with pytest.raises(ValueError, match="dead_time must be a non-negative"):
+            _emulate(depth, albedo, dead_time=dead_time, **base)
     with pytest.raises(ValueError, match="pulse_width_s"):
         _emulate(depth, albedo, pulse_width_s=-1.0, **base)
 
@@ -606,3 +641,65 @@ def test_emulate_dtof_chunk_size_is_expected_invariant():
     whole = _emulate(depth, albedo, **SCENE, **kwargs)
     chunked = _emulate(depth, albedo, chunk_size=1, **SCENE, **kwargs)
     np.testing.assert_allclose(whole, chunked, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("readout", MODELS)
+def test_emulate_dtof_dead_time_rounding_warns_once_per_scene(readout, caplog):
+    depths, albedos = np.array([[1.0, 2.0], [3.0, 4.0]]), np.full((2, 2), 0.5)
+    geometry = ToFGeometry.from_depth_range(max_depth=10.0, n_time_bins=32)
+    with caplog.at_level(logging.WARNING):
+        rounded = _emulate(
+            depths,
+            albedos,
+            n_pulses=50,
+            dead_time=4.3 * geometry.bin_width_s,
+            readout=readout,
+            generator=make_generator(40),
+            **SCENE,
+        )
+    assert caplog.text.count("rounding to 4 bins") == 1
+    exact = _emulate(
+        depths,
+        albedos,
+        n_pulses=50,
+        dead_time=4 * geometry.bin_width_s,
+        readout=readout,
+        generator=make_generator(40),
+        **SCENE,
+    )
+    np.testing.assert_array_equal(rounded, exact)
+
+
+def test_emulate_dtof_sync_ignores_dead_time_without_warning(caplog):
+    depths, albedos = np.array([[2.0]]), np.array([[0.5]])
+    geometry = ToFGeometry.from_depth_range(max_depth=10.0, n_time_bins=32)
+    with caplog.at_level(logging.WARNING):
+        with_dead_time = _emulate(
+            depths,
+            albedos,
+            n_pulses=100,
+            dead_time=4.3 * geometry.bin_width_s,
+            acquisition="synchronous",
+            generator=make_generator(41),
+            **SCENE,
+        )
+    without_dead_time = _emulate(
+        depths,
+        albedos,
+        n_pulses=100,
+        dead_time=0.0,
+        acquisition="synchronous",
+        generator=make_generator(41),
+        **SCENE,
+    )
+    np.testing.assert_array_equal(with_dead_time, without_dead_time)
+    assert caplog.text == ""
+
+
+def test_emulate_dtof_dead_time_is_physical_not_per_bin():
+    depths, albedos = np.array([[2.0]]), np.array([[0.5]])
+    kwargs = {"n_pulses": 100, "readout": "expected", "max_depth": 10.0, "signal_photons": 0.4, "ambient_photons": 4.0}
+    dead_time = 5 * PERIOD_10M / 64
+    coarse = _emulate(depths, albedos, n_time_bins=64, dead_time=dead_time, **kwargs)
+    fine = _emulate(depths, albedos, n_time_bins=128, dead_time=dead_time, **kwargs)
+    assert fine.sum() == pytest.approx(coarse.sum(), rel=0.03)

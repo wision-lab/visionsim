@@ -3,6 +3,7 @@
 from .geometry import ToFGeometry
 from .histogrammers import (
     Acquisition,
+    dead_time_to_bins,
     expected_detections,
     simulate_detections,
     simulate_histogram,
@@ -22,6 +23,7 @@ __all__ = [
     "ToFGeometry",
     "apply_irf",
     "calculate_transients",
+    "dead_time_to_bins",
     "emulate_dtof",
     "expected_detections",
     "make_irf",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 
 import numpy as np
@@ -10,7 +11,7 @@ import scipy.stats
 import torch
 
 import visionsim.emulate.dtof.histogrammers as h
-from tests.emulate.dtof import N_TBINS, make_generator
+from tests.emulate.dtof import BIN_WIDTH, N_TBINS, dead, make_generator
 from visionsim.emulate.dtof.histogrammers import (
     _bin_counts,
     _detect_arrivals,
@@ -18,6 +19,7 @@ from visionsim.emulate.dtof.histogrammers import (
     _sample_arrivals_batched,
     _sample_arrivals_dense,
     _sample_arrivals_sparse,
+    dead_time_to_bins,
     expected_detections,
     simulate_detections,
     simulate_histogram,
@@ -58,15 +60,49 @@ def test_timestamps_validation_and_zero_rate():
         simulate_detections(phi[None], 10)
     with pytest.raises(ValueError, match="n_pulses"):
         simulate_detections(phi, 0)
-    with pytest.raises(ValueError, match="dead_time_bins"):
-        simulate_detections(phi, 10, dead_time_bins=-1)
-    with pytest.raises(ValueError, match="dead_time_bins"):
-        simulate_detections(phi, 10, dead_time_bins=1.5)
+    with pytest.raises(ValueError, match="dead_time"):
+        simulate_detections(phi, 10, dead_time=-1.0, bin_width=BIN_WIDTH)
+    with pytest.raises(ValueError, match="bin_width"):
+        simulate_detections(phi, 10, dead_time=BIN_WIDTH)
     with pytest.raises(ValueError, match="finite"):
         simulate_detections(torch.tensor([float("nan")]), 10)
     with pytest.raises(ValueError, match="finite"):
         simulate_histogram(torch.tensor([float("nan")]), n_pulses=10)
     assert simulate_detections(phi, 10, generator=make_generator()).shape == (0, 2)
+
+
+def test_dead_time_to_bins_exact_multiples_do_not_warn(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert dead_time_to_bins(10e-9, 0.1e-9) == 100
+        assert dead_time_to_bins(0.3e-9, 0.1e-9) == 3  # 0.3 / 0.1 is not exactly 3 in floating point
+        assert dead_time_to_bins(0.0, None) == 0  # no dead time needs no bin width
+    assert "rounding" not in caplog.text
+
+
+def test_dead_time_to_bins_rounds_and_warns(caplog):
+    with caplog.at_level(logging.WARNING):
+        assert dead_time_to_bins(1.04e-9, 0.1e-9) == 10
+        assert "rounding to 10 bins" in caplog.text
+        caplog.clear()
+        assert dead_time_to_bins(0.04e-9, 0.1e-9) == 0  # shorter than half a bin: no dead time
+        assert "rounding to 0 bins" in caplog.text
+
+
+def test_dead_time_to_bins_validation():
+    for bad in (-1e-9, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="dead_time must be a non-negative"):
+            dead_time_to_bins(bad, 0.1e-9)
+    for bad_width in (None, 0.0, -0.1e-9):
+        with pytest.raises(ValueError, match="bin_width"):
+            dead_time_to_bins(1e-9, bad_width)
+
+
+def test_sync_needs_no_bin_width_for_dead_time(caplog):
+    phi = torch.full((N_TBINS,), 0.1)
+    with caplog.at_level(logging.WARNING):
+        ts = simulate_detections(phi, 50, dead_time=1e-9, acquisition="synchronous", generator=make_generator(31))
+    assert ts.shape[0] > 0
+    assert "rounding" not in caplog.text
 
 
 def test_sync_timestamps_single_hit_per_cycle():
@@ -85,19 +121,19 @@ def test_sync_timestamps_single_hit_per_cycle():
 
 def test_sync_ignores_dead_time():
     phi = torch.full((N_TBINS,), 0.2)
-    armed = simulate_detections(phi, 200, dead_time_bins=0, acquisition="synchronous", generator=make_generator(2))
-    blocked = simulate_detections(phi, 200, dead_time_bins=32, acquisition="synchronous", generator=make_generator(2))
+    armed = simulate_detections(phi, 200, **dead(0), acquisition="synchronous", generator=make_generator(2))
+    blocked = simulate_detections(phi, 200, **dead(32), acquisition="synchronous", generator=make_generator(2))
     assert torch.equal(armed, blocked)
 
 
 def test_free_running_no_dead_time_detects_every_arrival():
     phi = torch.full((N_TBINS,), 0.5)
-    ts = simulate_detections(phi, 300, dead_time_bins=0, generator=make_generator(7))
+    ts = simulate_detections(phi, 300, **dead(0), generator=make_generator(7))
     _, counts = _sample_arrivals_sparse(phi, 300, generator=make_generator(7))
     assert ts.shape[0] == counts.sum()
     # Dead time suppresses detections relative to the free-running count.
-    dead = simulate_detections(phi, 300, dead_time_bins=16, generator=make_generator(7))
-    assert dead.shape[0] < ts.shape[0]
+    blocked = simulate_detections(phi, 300, **dead(16), generator=make_generator(7))
+    assert blocked.shape[0] < ts.shape[0]
 
 
 def test_histogram_counts_and_rebin():
@@ -124,10 +160,8 @@ def test_histogram_counts_and_rebin():
 
 def test_ewh_rebin_preserves_counts():
     phi = torch.full((N_TBINS,), 0.3)
-    full = simulate_histogram(phi, n_pulses=200, n_hist_bins=N_TBINS, dead_time_bins=4, generator=make_generator(8))
-    rebinned = simulate_histogram(
-        phi, n_pulses=200, n_hist_bins=N_TBINS // 4, dead_time_bins=4, generator=make_generator(8)
-    )
+    full = simulate_histogram(phi, n_pulses=200, n_hist_bins=N_TBINS, **dead(4), generator=make_generator(8))
+    rebinned = simulate_histogram(phi, n_pulses=200, n_hist_bins=N_TBINS // 4, **dead(4), generator=make_generator(8))
     assert full.shape == (N_TBINS,) and rebinned.shape == (N_TBINS // 4,)
     assert full.sum() == rebinned.sum()
 
@@ -171,15 +205,13 @@ def test_mc_free_running_matches_renewal_rate(phi, dead_time):
     mean_gap, var_gap = dead_time + (1 - p) / p, (1 - p) / p**2
     n_bins = N_PULSES * N_TBINS
     expected, sd = n_bins / mean_gap, math.sqrt(n_bins * var_gap / mean_gap**3)
-    ts = simulate_detections(
-        torch.full((N_TBINS,), phi), N_PULSES, dead_time_bins=dead_time, generator=make_generator(1)
-    )
+    ts = simulate_detections(torch.full((N_TBINS,), phi), N_PULSES, **dead(dead_time), generator=make_generator(1))
     assert abs(ts.shape[0] - expected) / sd < Z_MAX
 
 
 @pytest.mark.parametrize("phi", [0.002, 0.5], ids=["low-flux", "bright"])
 def test_mc_zero_dead_time_is_poisson(phi):
-    ts = simulate_detections(torch.full((N_TBINS,), phi), N_PULSES, dead_time_bins=0, generator=make_generator(2))
+    ts = simulate_detections(torch.full((N_TBINS,), phi), N_PULSES, **dead(0), generator=make_generator(2))
     per_cycle = torch.bincount(ts[:, 0], minlength=N_PULSES).double()
     lam = N_TBINS * phi
     assert abs(per_cycle.mean().item() - lam) / math.sqrt(lam / N_PULSES) < Z_MAX
@@ -193,12 +225,12 @@ def test_dead_time_convention_exact_spacing(dead_time):
     # Saturating flux occupies every bin, so the detector re-arms exactly dead_time bins after each
     # detection, across cycle boundaries too: detections are at least dead_time bins apart.
     phi = torch.full((N_TBINS,), 50.0)
-    ts = simulate_detections(phi, 300, dead_time_bins=dead_time, generator=make_generator(3))
+    ts = simulate_detections(phi, 300, **dead(dead_time), generator=make_generator(3))
     g = ts[:, 0] * N_TBINS + ts[:, 1]
     assert g[0] == 0 and (g.diff() == dead_time).all()
-    assert torch.equal(ts, simulate_detections(phi, 300, dead_time_bins=dead_time, generator=make_generator(3)))
+    assert torch.equal(ts, simulate_detections(phi, 300, **dead(dead_time), generator=make_generator(3)))
     # Realistic flux never violates the minimum spacing.
-    dim = simulate_detections(torch.full((N_TBINS,), 0.4), 300, dead_time_bins=dead_time, generator=make_generator(4))
+    dim = simulate_detections(torch.full((N_TBINS,), 0.4), 300, **dead(dead_time), generator=make_generator(4))
     assert (dim[:, 0] * N_TBINS + dim[:, 1]).diff().min() >= dead_time
 
 
@@ -261,16 +293,14 @@ def _flat(phi: float) -> torch.Tensor:
 
 def test_free_running_forward_zero_dead_time_is_undistorted():
     phi = torch.rand(N_TBINS, generator=make_generator(10))
-    np.testing.assert_allclose(
-        expected_detections(phi, acquisition="free-running", dead_time_bins=0).numpy(), phi.numpy()
-    )
+    np.testing.assert_allclose(expected_detections(phi, acquisition="free-running", **dead(0)).numpy(), phi.numpy())
 
 
 def test_free_running_forward_unit_dead_time_is_bernoulli_per_bin():
-    # With dead_time_bins == 1 the receiver is armed every bin: each occupied bin gives one detection.
+    # With one bin of dead time the receiver is armed every bin: each occupied bin gives one detection.
     phi = torch.rand(N_TBINS, generator=make_generator(11), dtype=torch.float64)
     np.testing.assert_allclose(
-        expected_detections(phi, acquisition="free-running", dead_time_bins=1).numpy(),
+        expected_detections(phi, acquisition="free-running", **dead(1)).numpy(),
         (1 - torch.exp(-phi.float())).numpy(),
         rtol=1e-5,
     )
@@ -282,38 +312,38 @@ def test_free_running_forward_flat_flux_matches_renewal_rate(phi, dead_time):
     # Flat flux is a renewal process: every gap is dead_time + Geometric(p), so the rate per bin is
     # 1 / (dead_time + (1 - p) / p), identical in every bin up to cycle-phase effects that average out.
     p = 1 - math.exp(-phi)
-    out = expected_detections(_flat(phi), acquisition="free-running", dead_time_bins=dead_time)
+    out = expected_detections(_flat(phi), acquisition="free-running", **dead(dead_time))
     assert out.sum().item() == pytest.approx(N_TBINS / (dead_time + (1 - p) / p), rel=1e-4)
     assert (out >= 0).all()
 
 
 def test_free_running_forward_saturating_flux_is_one_detection_per_dead_time():
-    out = expected_detections(_flat(50.0), acquisition="free-running", dead_time_bins=10)
+    out = expected_detections(_flat(50.0), acquisition="free-running", **dead(10))
     assert out.sum().item() == pytest.approx(N_TBINS / 10, rel=1e-4)
 
 
 def test_free_running_forward_suppresses_rate_and_handles_edges():
     phi = _flat(0.5)
     assert (
-        expected_detections(phi, acquisition="free-running", dead_time_bins=N_TBINS // 2).sum()
-        < 0.5 * expected_detections(phi, acquisition="free-running", dead_time_bins=0).sum()
+        expected_detections(phi, acquisition="free-running", **dead(N_TBINS // 2)).sum()
+        < 0.5 * expected_detections(phi, acquisition="free-running", **dead(0)).sum()
     )
-    assert expected_detections(torch.zeros(N_TBINS), acquisition="free-running", dead_time_bins=7).sum() == 0
+    assert expected_detections(torch.zeros(N_TBINS), acquisition="free-running", **dead(7)).sum() == 0
     with pytest.raises(ValueError, match="1-D or 2-D"):
-        expected_detections(phi[None, None], acquisition="free-running", dead_time_bins=4)
-    with pytest.raises(ValueError, match="dead_time_bins"):
-        expected_detections(phi, acquisition="free-running", dead_time_bins=-1)
-    with pytest.raises(ValueError, match="dead_time_bins"):
-        expected_detections(phi, acquisition="free-running", dead_time_bins=2.5)
+        expected_detections(phi[None, None], acquisition="free-running", **dead(4))
+    with pytest.raises(ValueError, match="dead_time"):
+        expected_detections(phi, acquisition="free-running", dead_time=-1.0, bin_width=BIN_WIDTH)
+    with pytest.raises(ValueError, match="bin_width"):
+        expected_detections(phi, acquisition="free-running", dead_time=BIN_WIDTH)
     with pytest.raises(ValueError, match="finite"):
-        expected_detections(torch.tensor([float("inf")]), acquisition="free-running", dead_time_bins=4)
+        expected_detections(torch.tensor([float("inf")]), acquisition="free-running", **dead(4))
 
 
 def _mc_free_running_counts(phi, dead_time, n_replicas=30, n_pulses=3000, warmup=10):
     """Per-bin detection counts of independent MC replicas, skipping the armed start-up transient."""
     rows = []
     for seed in range(n_replicas):
-        ts = simulate_detections(phi.float(), n_pulses, dead_time_bins=dead_time, generator=make_generator(100 + seed))
+        ts = simulate_detections(phi.float(), n_pulses, **dead(dead_time), generator=make_generator(100 + seed))
         ts = ts[ts[:, 0] >= warmup]
         rows.append(np.bincount(ts[:, 1].numpy(), minlength=N_TBINS))
     return np.array(rows), n_pulses - warmup
@@ -328,7 +358,7 @@ def test_mc_free_running_matches_expected_free_running(shape, dead_time):
     if shape == "spike":
         phi[20] += 0.5
     counts, n_cycles = _mc_free_running_counts(phi, dead_time)
-    expected = n_cycles * expected_detections(phi, acquisition="free-running", dead_time_bins=dead_time).numpy()
+    expected = n_cycles * expected_detections(phi, acquisition="free-running", **dead(dead_time)).numpy()
     # Detections within a replica are correlated, so use the spread across independent replicas.
     sem = counts.std(axis=0, ddof=1) / math.sqrt(len(counts))
     z = (counts.mean(axis=0) - expected) / np.maximum(sem, 1e-9)
@@ -340,8 +370,8 @@ def test_mc_free_running_matches_expected_free_running(shape, dead_time):
 def test_expected_detections_batched_matches_rows():
     rates = torch.rand(4, N_TBINS, generator=make_generator(12), dtype=torch.float64) * 0.3
     for acquisition in ("free-running", "synchronous"):
-        batched = expected_detections(rates, acquisition=acquisition, dead_time_bins=5)
-        rows = torch.stack([expected_detections(row, acquisition=acquisition, dead_time_bins=5) for row in rates])
+        batched = expected_detections(rates, acquisition=acquisition, **dead(5))
+        rows = torch.stack([expected_detections(row, acquisition=acquisition, **dead(5)) for row in rates])
         torch.testing.assert_close(batched, rows)
 
 
@@ -385,13 +415,13 @@ def test_batched_free_running_histograms_match_expected():
                     n_pulses=n_pulses,
                     n_hist_bins=n_hist_bins,
                     acquisition="free-running",
-                    dead_time_bins=dead_time,
+                    **dead(dead_time),
                     generator=make_generator(500 + seed),
                 )
                 for seed in range(replicas)
             ]
         ).numpy()
-        expected = n_pulses * expected_detections(rates, acquisition="free-running", dead_time_bins=dead_time)
+        expected = n_pulses * expected_detections(rates, acquisition="free-running", **dead(dead_time))
         expected = expected.reshape(3, n_hist_bins, -1).sum(dim=-1).numpy()
         sem = hist.std(axis=0, ddof=1) / math.sqrt(replicas)
         z = (hist.mean(axis=0) - expected) / np.maximum(sem, 1e-9)
@@ -406,11 +436,11 @@ def test_batched_free_running_histograms_handle_dead_time_beyond_period():
         n_pulses=n_pulses,
         n_hist_bins=16,
         acquisition="free-running",
-        dead_time_bins=dead_time,
+        **dead(dead_time),
         generator=make_generator(9),
     )
     assert np.all(hist.numpy() == np.floor(hist.numpy()))
-    expected = n_pulses * expected_detections(rates, acquisition="free-running", dead_time_bins=dead_time).reshape(
+    expected = n_pulses * expected_detections(rates, acquisition="free-running", **dead(dead_time)).reshape(
         2, 16, -1
     ).sum(dim=-1)
     assert np.allclose(hist.numpy().sum(axis=-1), expected.numpy().sum(axis=-1), rtol=0.05)
@@ -501,7 +531,7 @@ def test_histogram_paths_agree_on_fixed_arrivals(monkeypatch, synchronous, dead_
         n_pulses=n_pulses,
         n_hist_bins=n_hist_bins,
         acquisition="synchronous" if synchronous else "free-running",
-        dead_time_bins=dead_time,
+        **dead(dead_time),
         generator=make_generator(1),
     )
     assert torch.equal(got, expected)
@@ -515,7 +545,7 @@ def test_single_pixel_histogram_path_matches_timestamps(monkeypatch):
     )
     rates = torch.zeros(t_bins)
     for synchronous in (False, True):
-        kwargs = {"acquisition": "synchronous"} if synchronous else {"dead_time_bins": 5}
+        kwargs = {"acquisition": "synchronous"} if synchronous else dead(5)
         ts = simulate_detections(rates, n_pulses, **kwargs)
         expected = timestamps_to_histogram(ts, t_bins, 4)
         got = simulate_histogram(
@@ -523,7 +553,7 @@ def test_single_pixel_histogram_path_matches_timestamps(monkeypatch):
             n_pulses=n_pulses,
             n_hist_bins=4,
             acquisition="synchronous" if synchronous else "free-running",
-            dead_time_bins=5,
+            **dead(5),
             generator=make_generator(2),
         )
         assert torch.equal(got, expected)
@@ -574,7 +604,7 @@ def test_simulate_histogram_single_and_batched_shapes():
             n_pulses=300,
             n_hist_bins=8,
             acquisition=acquisition,
-            dead_time_bins=dead_time,
+            **dead(dead_time),
             generator=make_generator(6),
         )
         batch = simulate_histogram(
@@ -582,7 +612,7 @@ def test_simulate_histogram_single_and_batched_shapes():
             n_pulses=300,
             n_hist_bins=8,
             acquisition=acquisition,
-            dead_time_bins=dead_time,
+            **dead(dead_time),
             generator=make_generator(6),
         )
         assert one.shape == (8,)
@@ -605,7 +635,7 @@ def test_histogram_paths_match_across_devices(monkeypatch, acquisition):
         "n_pulses": n_pulses,
         "n_hist_bins": n_hist_bins,
         "acquisition": acquisition,
-        "dead_time_bins": 5,
+        **dead(5),
     }
     cpu = simulate_histogram(rates, generator=make_generator(7), **kwargs)
     gpu = simulate_histogram(rates.cuda(), generator=torch.Generator(device="cuda").manual_seed(7), **kwargs)
