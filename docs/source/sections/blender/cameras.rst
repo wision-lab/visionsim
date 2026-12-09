@@ -63,6 +63,7 @@ frame, but never both. The schema and coordinate conventions are described under
 
 .. seealso::
 
+    - :doc:`../../tutorials/fisheye` for rendering and consuming panorama datasets.
     - :doc:`../../tutorials/varying-focal-lengths` for animating the lens and what it does to the recorded intrinsics.
     - :doc:`keyframing` for the camera trajectory workflow.
     - :doc:`groundtruths` for the full list of recorded annotations.
