@@ -81,7 +81,7 @@ import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
 from peewee import SqliteDatabase
 
-from visionsim.simulate.camera import (
+from visionsim.camera import (
     _fisheye_sensor_dimensions,
     _fit_opencv_fisheye,
     _fit_opencv_fisheye_from_mapping,

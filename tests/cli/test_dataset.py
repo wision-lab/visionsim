@@ -1,5 +1,3 @@
-import json
-
 import numpy as np
 import pytest
 
@@ -57,16 +55,6 @@ def test_dataset_merge_rejects_zero_offset(tmp_path):
 
     with pytest.raises(ValueError, match="per-frame attributes"):
         dataset.merge(input_files=[input_file], output_file=tmp_path / "merged.json")
-
-
-def test_to_pointcloud_rejects_fisheye_depth(tmp_path, write_dataset):
-    root = write_dataset(tmp_path / "ds", depths=[1.0])
-    transforms = json.loads((root / "transforms.json").read_text())
-    transforms["camera_model"] = "OPENCV_FISHEYE"
-    (root / "transforms.json").write_text(json.dumps(transforms))
-
-    with pytest.raises(ValueError, match="`points` dataset"):
-        dataset.to_pointcloud(colors=root, depths=root, output=tmp_path / "points.ply")
 
 
 def _read_ply_points(path):

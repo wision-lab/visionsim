@@ -13,6 +13,7 @@ import pytest
 
 from tests.conftest import _blender_version
 from tests.simulate.pano_setup_service import SERVICE_PATH
+from visionsim.cli import dataset as dataset_cli
 from visionsim.dataset import Dataset, Metadata
 from visionsim.simulate.blender import INDEX_PADDING, ITEMS_PER_SUBFOLDER, BlenderClient, BlenderClients
 from visionsim.simulate.config import ThermalConfig
@@ -665,3 +666,63 @@ def test_fisheye_conversion_warns_once(tmp_path_factory, executable, pano_scene_
         client.camera_info()
 
     assert sum("Converting FISHEYE_EQUIDISTANT" in record.message for record in caplog.records) == 1
+
+
+def _read_ply_points(path: Path) -> np.ndarray:
+    header, _, body = path.read_bytes().partition(b"end_header\n")
+    count = int(next(line for line in header.splitlines() if line.startswith(b"element vertex")).split()[-1])
+    dtype = np.dtype([("pos", "f4", (3,)), ("color", "u1", (3,))])
+    return np.frombuffer(body, dtype=dtype, count=count)["pos"]
+
+
+def _assert_depth_projection_matches_points(colors: Path, depths: Path, points: Path, tmp_path: Path) -> None:
+    output = tmp_path / "points.ply"
+    dataset_cli.to_pointcloud(colors=colors, depths=depths, output=output, p=1.0, force=True)
+    cloud = _read_ply_points(output)
+    cloud = cloud[np.linalg.norm(cloud, axis=1) > 1e-2]
+
+    points_meta = Metadata.load(points / "transforms.db")
+    depths_meta = Metadata.load(depths / "transforms.db")
+    depth_frames = {frame.file_path: frame for frame in depths_meta.frames}
+    expected = []
+    for frame in points_meta.frames:
+        frame_points = Dataset.load_data(points / frame.file_path)
+        frame_depth = np.squeeze(
+            Dataset.load_data(depths / depth_frames[frame.file_path].file_path)
+        )
+        visible = frame_depth > 0
+        frame_points = frame_points[visible]
+        expected.append(frame_points[np.linalg.norm(frame_points, axis=1) > 1e-2])
+
+    expected = np.concatenate(expected)
+    assert cloud.shape == expected.shape
+    errors = np.linalg.norm(cloud - expected, axis=1)
+    assert np.percentile(errors, 99) < 0.5
+
+
+def test_perspective_depth_projection_matches_points(cube_dataset, tmp_path):
+    _assert_depth_projection_matches_points(
+        cube_dataset / "frames", cube_dataset / "depths", cube_dataset / "points", tmp_path
+    )
+
+
+@pytest.mark.parametrize(
+    "panorama_type", ["FISHEYE_LENS_POLYNOMIAL", "FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID"]
+)
+def test_fisheye_depth_projection_matches_points(
+    tmp_path_factory, executable, pano_scene_factory, panorama_type
+):
+    scene = pano_scene_factory(panorama_type, fisheye_lens=18.0)
+    root = tmp_path_factory.mktemp(f"depth-{panorama_type.lower()}")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), root.resolve())
+        client.set_resolution(width=64, height=48)
+        client.include_frames()
+        client.include_depths(preview=False)
+        client.include_points(preview=False)
+        client.render_frame(10, allow_skips=False)
+
+    _assert_depth_projection_matches_points(
+        root / "frames", root / "depths", root / "points", tmp_path_factory.mktemp("cloud")
+    )

@@ -3,10 +3,12 @@ import math
 import numpy as np
 import pytest
 
-from visionsim.simulate.camera import (
+from visionsim.camera import (
     _fisheye_sensor_dimensions,
     _fit_blender_fisheye,
     _fit_opencv_fisheye,
+    fisheye_depth_to_points,
+    perspective_depth_to_points,
     perspective_depth_to_range,
     perspective_intrinsics,
 )
@@ -474,3 +476,19 @@ def test_perspective_depth_to_range_preserves_nonfinite():
 def test_perspective_depth_to_range_rejects_invalid_input(depth, fl_x, fl_y, message):
     with pytest.raises(ValueError, match=message):
         perspective_depth_to_range(depth, fl_x=fl_x, fl_y=fl_y, cx=0.0, cy=0.0)
+
+def test_perspective_depth_to_points():
+    depth = np.full((4, 6), 2.0)
+    points = perspective_depth_to_points(depth, fl_x=2.0, fl_y=2.0, cx=3.0, cy=2.0)
+
+    assert points.shape == (4, 6, 3)
+    assert points[2, 3] == pytest.approx([0.0, 0.0, -2.0])
+
+
+def test_fisheye_depth_to_points_preserves_range():
+    depth = np.full((4, 6), 2.0)
+    points = fisheye_depth_to_points(depth, fl_x=2.0, fl_y=2.0, cx=3.0, cy=2.0)
+
+    assert points.shape == (4, 6, 3)
+    assert points[2, 3] == pytest.approx([0.0, 0.0, -2.0])
+    assert np.linalg.norm(points, axis=-1) == pytest.approx(np.full((4, 6), 2.0))

@@ -378,6 +378,135 @@ def _fit_blender_fisheye(
     }
 
 
+def _invert_fisheye_radial(theta_d: npt.NDArray[np.floating], k1: float, k2: float, k3: float, k4: float) -> npt.NDArray[np.floating]:
+    """Invert OpenCV's radial polynomial for per-pixel unprojection.
+
+    The fit functions produce OpenCV coefficients from Blender's projection. They do
+    not map a distorted pixel radius back to a viewing angle.
+    """
+    theta = theta_d.copy()
+    for _ in range(10):
+        theta2 = theta * theta
+        f = theta * (1 + k1 * theta2 + k2 * theta2**2 + k3 * theta2**3 + k4 * theta2**4) - theta_d
+        df = 1 + 3 * k1 * theta2 + 5 * k2 * theta2**2 + 7 * k3 * theta2**3 + 9 * k4 * theta2**4
+        theta -= f / df
+        if np.all(np.abs(f) < 1e-8):
+            break
+    return theta
+
+
+def _perspective_depth_to_points(
+    depth: npt.NDArray[np.floating],
+    xx: npt.NDArray[np.floating],
+    yy: npt.NDArray[np.floating],
+    *,
+    fl_x: float,
+    fl_y: float,
+    cx: float,
+    cy: float,
+) -> npt.NDArray[np.floating]:
+    """Project perspective depth at pixel coordinates to camera-space points."""
+    z = -depth
+    return np.stack([-(xx - cx) * z / fl_x, (yy - cy) * z / fl_y, z], axis=-1)
+
+
+def perspective_depth_to_points(
+    depth: npt.NDArray[np.floating],
+    *,
+    fl_x: float,
+    fl_y: float,
+    cx: float,
+    cy: float,
+) -> npt.NDArray[np.floating]:
+    """Unproject perspective camera-space Z depth to camera-space points.
+
+    Args:
+        depth (npt.NDArray[np.floating]): Z depth map of shape ``(height, width)``.
+        fl_x (float): Focal length in pixels along X.
+        fl_y (float): Focal length in pixels along Y.
+        cx (float): Principal point X in pixels, including lens shift.
+        cy (float): Principal point Y in pixels, including lens shift.
+
+    Returns:
+        npt.NDArray[np.floating]: Camera-space points of shape ``(height, width, 3)``.
+
+    Raises:
+        ValueError: If ``depth`` is not 2D or a focal length is not positive.
+    """
+    if depth.ndim != 2:
+        raise ValueError(f"Expected a 2D depth map, got shape {depth.shape}.")
+    if fl_x <= 0 or fl_y <= 0:
+        raise ValueError(f"Focal lengths must be positive, got ({fl_x}, {fl_y}).")
+
+    rows, cols = np.indices(depth.shape)
+    return _perspective_depth_to_points(depth, cols, rows, fl_x=fl_x, fl_y=fl_y, cx=cx, cy=cy)
+
+
+def _fisheye_depth_to_points(
+    depth: npt.NDArray[np.floating],
+    xx: npt.NDArray[np.floating],
+    yy: npt.NDArray[np.floating],
+    *,
+    fl_x: float,
+    fl_y: float,
+    cx: float,
+    cy: float,
+    k1: float,
+    k2: float,
+    k3: float,
+    k4: float,
+) -> npt.NDArray[np.floating]:
+    """Unproject fisheye range at pixel coordinates to camera-space points."""
+    dx = (xx - cx) / fl_x
+    dy = (yy - cy) / fl_y
+    theta_d = np.hypot(dx, dy)
+    theta = _invert_fisheye_radial(theta_d, k1, k2, k3, k4)
+    scale = np.divide(depth * np.sin(theta), theta_d, out=np.zeros_like(depth), where=theta_d != 0)
+    return np.stack([scale * dx, -scale * dy, -depth * np.cos(theta)], axis=-1)
+
+
+def fisheye_depth_to_points(
+    depth: npt.NDArray[np.floating],
+    *,
+    fl_x: float,
+    fl_y: float,
+    cx: float,
+    cy: float,
+    k1: float = 0.0,
+    k2: float = 0.0,
+    k3: float = 0.0,
+    k4: float = 0.0,
+) -> npt.NDArray[np.floating]:
+    """Unproject fisheye Euclidean range to camera-space points.
+
+    Args:
+        depth (npt.NDArray[np.floating]): Range map of shape ``(height, width)``.
+        fl_x (float): Focal length in pixels along X.
+        fl_y (float): Focal length in pixels along Y.
+        cx (float): Principal point X in pixels, including lens shift.
+        cy (float): Principal point Y in pixels, including lens shift.
+        k1 (float): First radial distortion coefficient. Defaults to 0.
+        k2 (float): Second radial distortion coefficient. Defaults to 0.
+        k3 (float): Third radial distortion coefficient. Defaults to 0.
+        k4 (float): Fourth radial distortion coefficient. Defaults to 0.
+
+    Returns:
+        npt.NDArray[np.floating]: Camera-space points of shape ``(height, width, 3)``.
+
+    Raises:
+        ValueError: If ``depth`` is not 2D or a focal length is not positive.
+    """
+    if depth.ndim != 2:
+        raise ValueError(f"Expected a 2D depth map, got shape {depth.shape}.")
+    if fl_x <= 0 or fl_y <= 0:
+        raise ValueError(f"Focal lengths must be positive, got ({fl_x}, {fl_y}).")
+
+    rows, cols = np.indices(depth.shape)
+    return _fisheye_depth_to_points(
+        depth, cols, rows, fl_x=fl_x, fl_y=fl_y, cx=cx, cy=cy, k1=k1, k2=k2, k3=k3, k4=k4
+    )
+
+
 def perspective_depth_to_range(
     depth: npt.NDArray[np.floating],
     *,

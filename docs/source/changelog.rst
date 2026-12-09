@@ -36,8 +36,8 @@ Fixed
   shift sign and fit dimension. This changes metadata for non-square sensors, resolution
   percentages below 100%, non-square pixels and nonzero lens shift. Re-render datasets
   whose consumers rely on those intrinsics; rendered images are unchanged.
-- Depth-to-points now rejects fisheye camera metadata instead of treating pano range as
-  perspective Z depth. Use the world-space ``points`` output for fisheye datasets.
+- Depth-to-points now unprojects fisheye depth with the OpenCV fisheye model. Perspective
+  datasets keep the pinhole projection.
 
 [0.2.0]
 -------
