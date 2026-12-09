@@ -61,8 +61,8 @@ class Camera(BaseModel):
     """raw source camera parameters and fit diagnostics; descriptive only, excluded from the camera hash"""
 
     def __hash__(self) -> int:
-        """Hash the camera fields that define camera identity, excluding provenance."""
-        return hash(tuple(sorted((key, value) for key, value in self if key != "provenance")))
+        """Hash the camera fields that define camera identity, excluding provenance and extras."""
+        return hash(tuple(getattr(self, name) for name in Camera.model_fields if name != "provenance"))
 
 
 class Data(BaseModel):

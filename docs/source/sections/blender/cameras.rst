@@ -56,8 +56,8 @@ render; changing either mid-animation is rejected. Focal length, field of view a
 shift may still animate; each frame then records its own intrinsics.
 
 The format is a Nerfstudio superset. Intrinsics are either global or defined for every
-frame, but never both. The schema and coordinate conventions are described under
-:doc:`../datasets`.
+frame, but never both; ``camera_model`` is global only. The schema and coordinate
+conventions are described under :doc:`../datasets`.
 
 |
 

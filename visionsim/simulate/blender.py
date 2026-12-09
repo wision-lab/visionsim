@@ -2637,9 +2637,9 @@ class BlenderService(rpyc.Service):
 
         panorama_type = pano_attr("panorama_type")
         fov = float(pano_attr("fisheye_fov"))
-        scale = self.scene.render.resolution_percentage / 100.0
-        w = int(self.scene.render.resolution_x * scale)
-        h = int(self.scene.render.resolution_y * scale)
+        percentage = self.scene.render.resolution_percentage
+        w = self.scene.render.resolution_x * percentage // 100
+        h = self.scene.render.resolution_y * percentage // 100
         pixel_aspect_x = self.scene.render.pixel_aspect_x
         pixel_aspect_y = self.scene.render.pixel_aspect_y
 
@@ -2815,9 +2815,9 @@ class BlenderService(rpyc.Service):
             ]
         }
 
-        scale = self.scene.render.resolution_percentage / 100.0
-        info["w"] = int(self.scene.render.resolution_x * scale)
-        info["h"] = int(self.scene.render.resolution_y * scale)
+        percentage = self.scene.render.resolution_percentage
+        info["w"] = self.scene.render.resolution_x * percentage // 100
+        info["h"] = self.scene.render.resolution_y * percentage // 100
         info.update(
             perspective_intrinsics(
                 lens=self.camera.data.lens,

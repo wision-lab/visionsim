@@ -95,3 +95,9 @@ def test_provenance_roundtrips_through_metadata():
 
     assert reloaded.provenance == provenance
     assert reloaded.model_dump() == meta.model_dump()
+
+
+def test_camera_hash_ignores_unhashable_extra():
+    camera = Camera(camera_model="OPENCV", applied_transform=[[1.0, 0.0, 0.0]])
+
+    assert isinstance(hash(camera), int)

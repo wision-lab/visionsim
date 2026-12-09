@@ -3,7 +3,7 @@ Fisheye Panoramas
 
 Fisheye cameras record a much wider field of view than perspective lenses, but they introduce strong radial distortion that grows toward the image edges. Blender's panorama cameras use their own fisheye projections. VisionSIM converts the selected projection to an OpenCV fisheye camera model before writing the camera metadata, so calibration and sensor tools see the standard OpenCV fisheye representation instead of Blender-specific panorama settings.
 
-The preview below uses `loft.blend <https://drive.google.com/drive/folders/1gRxhL3rbGDTfgKytre8WkbBu-QDJFy15?usp=sharing>`_ with a ``FISHEYE_EQUISOLID`` camera, an 18 mm lens and a 180° field of view.
+The preview below uses `loft.blend <https://drive.google.com/drive/folders/1gRxhL3rbGDTfgKytre8WkbBu-QDJFy15?usp=sharing>`_ with a ``FISHEYE_EQUISOLID`` camera, an 18 mm lens and a 180° field-of-view setting.
 
 .. video:: ../_static/fisheye/fisheye-preview.mp4
    :loop:
@@ -36,7 +36,7 @@ In the equations below, :math:`\theta` is the angle from the optical axis, :math
 Camera Metadata
 ---------------
 
-Intrinsics that stay constant across the sequence are stored at the top level, and each entry in ``frames`` carries the pose and file path. The schema is described in :doc:`../sections/datasets`. Switch between tabs to compare the camera entry for a 16 mm perspective camera and each fisheye projection. The three fisheye examples use a 180° diagonal field of view, so the differences come from the projection rather than the zoom:
+Intrinsics that stay constant across the sequence are stored at the top level, and each entry in ``frames`` carries the pose and file path. The schema is described in :doc:`../sections/datasets`. Switch between tabs to compare the camera entry for a 16 mm perspective camera and each fisheye projection. Each fisheye render uses its own projection settings; the paired metadata records its focal length and distortion:
 
 .. tab-set::
     :class: fisheye-metadata-tabs
@@ -208,8 +208,6 @@ Limitations
 Cycles renders all three fisheye projections. EEVEE renders panorama cameras only on Blender 5.3 and newer. Playblast has no panorama support.
 
 ``FISHEYE_LENS_POLYNOMIAL`` and ``FISHEYE_EQUISOLID`` are converted to OpenCV by least squares. Check ``provenance.fit.max_error_px`` before using the coefficients as a calibration. ``FISHEYE_EQUIDISTANT`` exports zero distortion by construction.
-
-Optical flow is recorded as a pixel displacement. Distortion makes that displacement depend on where the pixel sits, so the same angular motion produces a larger flow vector near the edge than at the center.
 
 |
 

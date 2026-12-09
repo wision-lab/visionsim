@@ -726,3 +726,18 @@ def test_fisheye_depth_projection_matches_points(
     _assert_depth_projection_matches_points(
         root / "frames", root / "depths", root / "points", tmp_path_factory.mktemp("cloud")
     )
+
+
+@pytest.mark.parametrize("panorama", [False, True])
+def test_camera_info_dimensions_at_resolution_percentage(
+    tmp_path_factory, executable, pano_scene, panorama
+):
+    scene = pano_scene if panorama else Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
+    tmpdir = tmp_path_factory.mktemp("camera-info-dimensions")
+
+    with BlenderClient.spawn(executable=executable, timeout=30) as client:
+        client.initialize(scene.resolve(), tmpdir.resolve())
+        client.set_resolution(100, 100, 57)
+        info = dict(client.camera_info())
+
+    assert (info["w"], info["h"]) == (57, 57)

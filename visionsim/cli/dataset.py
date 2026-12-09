@@ -336,7 +336,7 @@ def to_pointcloud(
 
             if ds_depths and ds_points is None:
                 # Project depth to world-space.
-                depth = points_data[..., 0].astype(np.float64)[mask]
+                depth = points_data[..., 0][mask].astype(np.float64)
                 clip_end = points_meta.get("clip_end")
                 depth_limit = min(DEPTH_CUTOFF, clip_end) if clip_end is not None else DEPTH_CUTOFF
                 valid_mask = (depth > 0) & (depth < depth_limit)

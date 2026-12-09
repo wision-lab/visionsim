@@ -34,10 +34,11 @@ Fixed
 - Perspective camera metadata: focal lengths now use the sensor-fit axis instead of
   applying the fit-axis field of view to both axes, and ``cx``/``cy`` use the correct
   shift sign and fit dimension. This changes metadata for non-square sensors, resolution
-  percentages below 100%, non-square pixels and nonzero lens shift. Re-render datasets
-  whose consumers rely on those intrinsics; rendered images are unchanged.
+  percentages below 100% and nonzero lens shift. Re-render datasets whose consumers rely
+  on those intrinsics; rendered images are unchanged.
 - Depth-to-points now unprojects fisheye depth with the OpenCV fisheye model. Perspective
-  datasets keep the pinhole projection.
+  datasets keep the pinhole projection. Point clouds now discard depth samples at or beyond
+  the recorded ``clip_end``.
 
 [0.2.0]
 -------
