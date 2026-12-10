@@ -9,6 +9,7 @@ Rendering & Simulation
    eevee
    light-passes
    varying-focal-lengths
+   fisheye
    playblast
    extending
    thermal-assignments

@@ -42,6 +42,8 @@ def _prepare_render(
         client.unbind_camera()
     if config.use_motion_blur is not None:
         client.use_motion_blur(config.use_motion_blur)
+    if config.film_transparent is not None:
+        client.set_film_transparent(config.film_transparent)
     if config.camera_offset is not None:
         for frame_number in client.common_animation_range():
             client.set_current_frame(frame_number)

@@ -1,0 +1,14 @@
+# Unprivileged trigger for the privileged comment workflow. It must stay a no-op so the
+# write token only exists in the default-branch listener.
+name: Docs preview trigger
+on:
+  pull_request:
+    paths:
+      - "docs/**"
+permissions: {}
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger docs preview comment
+        run: echo "Docs changed; the comment workflow will run after this."

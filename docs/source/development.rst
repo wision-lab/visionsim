@@ -125,6 +125,11 @@ In the project root, with visionsim installed with the dev dependencies, run::
 
     inv clean build-docs --preview
 
+The API reference pages under ``docs/source/apidocs`` are committed. Adding or removing a
+module changes them, so run ``inv apidocs`` and commit the result. ``inv apidocs --check``
+(also run by CI) fails when the committed pages are stale; ``inv build-docs`` regenerates them
+automatically.
+
 Sphinx does not run any figure recipe. Every documentation page that has generated figures gets its own task under the ``figures`` namespace, whose tree mirrors the documentation tree below ``docs/source`` (dots separate subdirectories). Only that page's figures are rebuilt, and only those that are stale, so re-running a page task is cheap::
 
     inv --list                     # figures.quick-start, figures.sections.interpolation, ...

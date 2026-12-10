@@ -247,8 +247,10 @@ class BlenderService(rpyc.Service):
     _initialized: bool
     _keyframe_scale: float
     _warned_no_outputs: bool
+    _pano_conversion_warned: bool
     _outputs: dict[str, Any]
     _camera: bpy.types.Camera | None
+    _expected_camera_type: tuple[str, str | None] | None
     _thermal_radiance: dict[str, Any] | None
     _thermal_assignment: Any | None
     _loaded_persistent_data: bool | None
@@ -970,6 +972,17 @@ class BlenderService(rpyc.Service):
         """
 
     @require_initialized_service
+    def exposed_set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
+        """
+
+    @require_initialized_service
     def exposed_use_motion_blur(self, enable: bool) -> None:
         """Enable/disable motion blur.
 
@@ -1107,6 +1120,18 @@ class BlenderService(rpyc.Service):
         Args:
             frame_number (int): index of frame to skip to.
         """
+
+    def _camera_type_signature(self) -> tuple[str, str | None]:
+        """Return the active camera type and, for panoramas, its projection type."""
+
+    def _require_camera_type_constant(self) -> None:
+        """Reject changes to the camera type or panorama projection mid-render."""
+
+    def _require_panorama_engine(self) -> None:
+        """Reject engines that cannot render panoramic cameras."""
+
+    def _fisheye_camera_info(self) -> dict[str, Any]:
+        """Return intrinsics for a polynomial fisheye panorama camera."""
 
     @require_initialized_service
     def exposed_camera_info(self) -> dict[str, Any]:
@@ -2020,6 +2045,17 @@ class BlenderClient:
 
         Raises:
             ValueError: raised if the resolution is not understood, or if a dimension is not positive.
+        """
+
+    @type_check_only
+    def set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
         """
 
     @type_check_only
@@ -3090,6 +3126,17 @@ class BlenderClients(tuple):
 
         Raises:
             ValueError: raised if the resolution is not understood, or if a dimension is not positive.
+        """
+
+    @type_check_only
+    def set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
         """
 
     @type_check_only

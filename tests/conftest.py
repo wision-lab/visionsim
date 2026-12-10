@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from tests.simulate.pano_setup_service import SERVICE_PATH
 from visionsim.simulate import install_dependencies
 from visionsim.simulate.blender import BlenderClient
 
@@ -123,6 +125,49 @@ def _load_cube_scene(client, tmpdir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
+def pano_scene_factory(executable, tmp_path_factory):
+    def make(
+        panorama_type: str,
+        *,
+        engine: str | None = None,
+        **settings: float,
+    ) -> Path:
+        output = tmp_path_factory.mktemp("scenes") / f"cube_{panorama_type.lower()}.blend"
+        settings = {
+            "fisheye_fov": 3.14,
+            "fisheye_polynomial_k0": 0.0,
+            "fisheye_polynomial_k1": -0.02,
+            "fisheye_polynomial_k2": 0.0,
+            "fisheye_polynomial_k3": 0.0,
+            "fisheye_polynomial_k4": 0.0,
+        } | settings
+        with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
+            client.initialize(SCENE.resolve(), output.parent.resolve())
+            client.set_panorama(panorama_type, settings)
+            if engine is not None:
+                client.set_engine(engine)
+            client.save_file(output)
+        return output
+
+    return make
+
+
+@pytest.fixture(scope="session")
+def pano_scene(pano_scene_factory) -> Path:
+    return pano_scene_factory("FISHEYE_LENS_POLYNOMIAL")
+
+
+@pytest.fixture(scope="session")
+def lens_animated_scene(executable, tmp_path_factory) -> Path:
+    output = tmp_path_factory.mktemp("scenes") / "cube_lens_animation.blend"
+    with BlenderClient.spawn(executable=executable, service=SERVICE_PATH, timeout=30) as client:
+        client.initialize(SCENE.resolve(), output.parent.resolve())
+        client.animate_lens([50.0, 100.0], [10, 15])
+        client.save_file(output)
+    return output
+
+
+@pytest.fixture(scope="session")
 def cube_dataset(tmp_path_factory, executable) -> Path:
     # Note: If this fails and you're using flatpak, it might be because
     #   the application doesn't have read/write access to /tmp!
@@ -182,6 +227,7 @@ def eevee_dataset(tmp_path_factory, executable) -> Path:
     return tmpdir
 
 
+@functools.cache
 def _blender_version(executable: str | os.PathLike | None) -> tuple[int, int, int]:
     """Query the ``(major, minor, patch)`` version of the blender installation under test."""
     cmd = [str(executable)] if executable else ["blender"]

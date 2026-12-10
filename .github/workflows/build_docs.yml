@@ -34,5 +34,9 @@ jobs:
         run: inv test-stubs
       - name: Type check
         run: inv type-check
+      - name: Check API docs are up to date
+        # Sphinx 8.1 on Python 3.10 orders automodule options differently; 3.14 is canonical.
+        if: matrix.python-version == '3.14'
+        run: inv apidocs --check
       - name: Build Docs
         run : inv build-docs
