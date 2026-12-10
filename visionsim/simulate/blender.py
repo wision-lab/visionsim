@@ -2402,9 +2402,6 @@ class BlenderService(rpyc.Service):
 
         self.scene.render.engine = resolved
         if family == "EEVEE":
-            # Temporal reprojection reuses prior frames, which breaks deterministic
-            # out-of-order and multi-job renders.
-            self.scene.eevee.use_taa_reprojection = False
             try:
                 import gpu  # type: ignore
 
@@ -2425,6 +2422,7 @@ class BlenderService(rpyc.Service):
         samples: int = 64,
         use_raytracing: bool = False,
         use_shadows: bool = True,
+        use_taa: bool = False,
     ) -> None:
         """Apply EEVEE settings.
 
@@ -2432,6 +2430,8 @@ class BlenderService(rpyc.Service):
             samples (int, optional): TAA render samples. Defaults to 64.
             use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
             use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
 
         Raises:
             ValueError: raised when samples is not positive.
@@ -2446,6 +2446,7 @@ class BlenderService(rpyc.Service):
         self.scene.eevee.taa_render_samples = samples
         self.scene.eevee.use_raytracing = use_raytracing
         self.scene.eevee.use_shadows = use_shadows
+        self.scene.eevee.use_taa_reprojection = use_taa
 
     @require_initialized_service
     def exposed_cycles_settings(

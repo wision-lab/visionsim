@@ -17,6 +17,10 @@ Added
   point maps, diffuse/specular light passes, and thermal rendering after the Cycles bake.
   Segmentation and material maps remain Cycles-only.
 - Warnings when EEVEE falls back to a software renderer or Cycles falls back to CPU.
+- ``eevee.use_taa`` makes EEVEE temporal reprojection opt-in. It stays off by
+  default so frame order and job partitioning do not change output.
+- An EEVEE tutorial covering engine selection, scene preparation, light probes, raytracing,
+  and why EEVEE output differs from Cycles.
 
 Changed
 ^^^^^^^

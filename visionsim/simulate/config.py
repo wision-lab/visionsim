@@ -180,11 +180,14 @@ class EeveeConfig:
     """For more information see :meth:`eevee_settings <visionsim.simulate.blender.BlenderService.exposed_eevee_settings>`."""
 
     samples: int = 64
-    """TAA render samples per frame. Temporal reprojection is always disabled."""
+    """TAA render samples per frame."""
     use_raytracing: bool = False
     """Enable screen-space ray tracing."""
     use_shadows: bool = True
     """Enable shadows."""
+    use_taa: bool = False
+    """Reuse previous frames during TAA. Output can depend on frame order and job
+    partitioning."""
 
     def __post_init__(self) -> None:
         if isinstance(self.samples, bool) or self.samples < 1:

@@ -14,6 +14,7 @@ def test_eevee_config_defaults():
     assert config.samples == 64
     assert config.use_raytracing is False
     assert config.use_shadows is True
+    assert config.use_taa is False
 
 
 def test_eevee_config_rejects_invalid_samples():
@@ -58,3 +59,4 @@ def test_set_engine_live(tmp_path, executable):
             pytest.skip(str(exc))
         client.eevee_settings(**asdict(EeveeConfig(samples=1)))
         assert client.set_engine(None) == "EEVEE"
+        client.eevee_settings(**asdict(EeveeConfig(samples=1, use_taa=True)))

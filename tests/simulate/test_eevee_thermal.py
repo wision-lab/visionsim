@@ -7,7 +7,7 @@ import pytest
 from visionsim.dataset import Dataset
 from visionsim.simulate.blender import BlenderClient
 
-SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
+SCENE = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
 
 
 def test_eevee_thermal_restores_engine(tmp_path, executable):

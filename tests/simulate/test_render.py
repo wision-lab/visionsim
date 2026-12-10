@@ -268,10 +268,7 @@ def test_batch_render_matches_still(tmp_path, executable):
         (batch_frame, still_frame),
         (batch_composite, still_composite),
     ):
-        diff = np.abs(
-            imageio.v3.imread(batch_image_path).astype(int)
-            - imageio.v3.imread(still_image_path).astype(int)
-        )
+        diff = np.abs(imageio.v3.imread(batch_image_path).astype(int) - imageio.v3.imread(still_image_path).astype(int))
         assert diff.max() <= 2
         assert diff.mean() < 0.01
 

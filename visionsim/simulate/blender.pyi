@@ -1022,13 +1022,17 @@ class BlenderService(rpyc.Service):
         """
 
     @require_initialized_service
-    def exposed_eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+    def exposed_eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
         """Apply EEVEE settings.
 
         Args:
             samples (int, optional): TAA render samples. Defaults to 64.
             use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
             use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
 
         Raises:
             ValueError: raised when samples is not positive.
@@ -2054,13 +2058,17 @@ class BlenderClient:
         """
 
     @type_check_only
-    def eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+    def eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
         """Apply EEVEE settings.
 
         Args:
             samples (int, optional): TAA render samples. Defaults to 64.
             use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
             use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
 
         Raises:
             ValueError: raised when samples is not positive.
@@ -3120,13 +3128,17 @@ class BlenderClients(tuple):
         """
 
     @type_check_only
-    def eevee_settings(self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True) -> None:
+    def eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
         """Apply EEVEE settings.
 
         Args:
             samples (int, optional): TAA render samples. Defaults to 64.
             use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
             use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
 
         Raises:
             ValueError: raised when samples is not positive.

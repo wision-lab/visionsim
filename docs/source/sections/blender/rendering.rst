@@ -67,7 +67,8 @@ counts matter to the comparison:
 The render progress bar reports total elapsed time. Run each command more than once:
 the first frame includes shader compilation. EEVEE benefits most from batching contiguous
 frames; a large number of short jobs pays that startup cost repeatedly. Do not treat one
-benchmark as a universal engine comparison.
+benchmark as a universal engine comparison. See :doc:`../../tutorials/eevee` for the
+scene changes that affect EEVEE output and cost.
 
 .. seealso::
 

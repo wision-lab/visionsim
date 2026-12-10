@@ -33,7 +33,8 @@ Many types of ground truth annotations can be generated, some during the main re
 
    EEVEE and Cycles are not numerically interchangeable. Depth, normal, and point passes
    are close for visible surfaces but differ at edges and background, while flow and the
-   lighting passes are approximate. Use one engine per dataset.
+   lighting passes are approximate. Use one engine per dataset. See
+   :doc:`../../tutorials/eevee` for scene preparation and the remaining differences.
 
 |
 
