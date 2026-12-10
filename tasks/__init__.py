@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import filecmp
 import fnmatch
 import glob
 import os
@@ -11,10 +12,11 @@ import platform
 import shlex
 import shutil
 import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 
-from invoke import Collection, Task, task
+from invoke import Collection, Exit, Task, task
 from rich.console import Console
 
 console = Console()
@@ -30,7 +32,15 @@ COVERAGE_DIR = ROOT_DIR / "htmlcov"
 COVERAGE_REPORT = COVERAGE_DIR / "index.html"
 DOCS_DIR = ROOT_DIR / "docs"
 DOCS_INDEX = DOCS_DIR / "build" / "html" / "index.html"
+APIDOCS_DIR = DOCS_DIR / "source" / "apidocs"
 PYTHON_DIRS = [str(d) for d in [SOURCE_DIR, TEST_DIR, EXAMPLE_DIR, SCRIPTS_DIR, DOCS_DIR, TASKS_DIR, CI_DIR]]
+API_EXCLUDE = [
+    "visionsim/interpolate/rife",
+    # Vendored helper module; the public surface is EventEmulator.
+    "visionsim/emulate/dvs/v2e/emulator_utils.py",
+    "visionsim/simulate/compat.py",
+    "visionsim/simulate/nodes",
+]
 
 
 def _delete_file(file, except_patterns=None):
@@ -184,29 +194,69 @@ def coverage(c):
     webbrowser.open(COVERAGE_REPORT.as_uri())
 
 
+def _generate_apidocs(c, output: Path | None = None):
+    """Regenerate the API reference pages into ``output``.
+
+    Args:
+        c: The invoke context.
+        output (Path, optional): Destination relative to the repository root.
+            Defaults to ``docs/source/apidocs``.
+    """
+    target = output or APIDOCS_DIR.relative_to(ROOT_DIR)
+    with c.cd(ROOT_DIR):
+        _run(c, f"sphinx-apidoc -f --remove-old -o {target} visionsim {' '.join(API_EXCLUDE)}")
+        (ROOT_DIR / target / "modules.rst").unlink(missing_ok=True)
+
+
+def _apidocs_differences(generated: Path, committed: Path) -> list[str]:
+    """Return the paths whose generated content differs from the committed pages."""
+
+    def files(root: Path) -> set[Path]:
+        return {path.relative_to(root) for path in root.rglob("*") if path.is_file()}
+
+    new, old = files(generated), files(committed)
+    changed = new ^ old
+    changed |= {path for path in new & old if not filecmp.cmp(generated / path, committed / path, shallow=False)}
+    return sorted(str(path) for path in changed)
+
+
+@task
+def apidocs(c, check=False):
+    """Regenerate the API reference pages, which are committed under ``docs/source``.
+
+    Run this after adding or removing a module; ``build-docs`` does it automatically.
+    CI runs ``apidocs --check`` before the build and fails when the committed pages are stale.
+
+    Args:
+        c: The invoke context.
+        check (bool, optional): Generate into a temporary directory and compare it with
+            the committed pages without modifying the checkout. Defaults to False.
+    """
+    if not check:
+        _generate_apidocs(c)
+        return
+
+    with tempfile.TemporaryDirectory(prefix=".apidocs-check-", dir=ROOT_DIR) as tmp:
+        _generate_apidocs(c, Path(tmp).relative_to(ROOT_DIR))
+        changed = _apidocs_differences(Path(tmp), APIDOCS_DIR)
+
+    if changed:
+        console.print("[red]API docs are stale; run `inv apidocs` and commit the result:[/red]")
+        for path in changed:
+            console.print(f"  {path}")
+        raise Exit(code=1)
+
+
 @task
 def build_docs(c, preview=False):
-    """Build the Sphinx documentation, regenerating the API and CLI stubs first.
+    """Build the Sphinx documentation, regenerating the API reference first.
 
-    Run ``pip install -e .[dev]`` (or equivalent) beforehand, otherwise docstring
-    edits will not show up in the generated pages. Pass ``--preview`` to open the
-    result in the browser when the build succeeds.
+    Run ``uv sync --all-groups`` (or ``pip install -e . --group dev --group docs``)
+    beforehand, otherwise docstring edits will not show up in the generated pages.
+    Pass ``--preview`` to open the result in the browser when the build succeeds.
     """
-    with c.cd(ROOT_DIR):
-        api_exclude = [
-            "visionsim/interpolate/rife",
-            # Vendored helper module; the public surface is EventEmulator.
-            "visionsim/emulate/dvs/v2e/emulator_utils.py",
-            "visionsim/simulate/compat.py",
-            "visionsim/simulate/nodes",
-        ]
-        # We have to do this for all the new changes in the docs to be reflected
-        console.print(
-            '[yellow]Make sure to run "pip install -e .[dev]" or equivalent to make sure docstring changes are reflected!'
-        )
-        # Generate API, CLI docs
-        _run(c, "sphinx-apidoc -f --remove-old -o docs/source/apidocs visionsim " + " ".join(api_exclude))
-        Path("docs/source/apidocs/modules.rst").unlink()
+    console.print('[yellow]Run "uv sync --all-groups" first so docstring edits are reflected!')
+    _generate_apidocs(c)
 
     with c.cd(DOCS_DIR):
         _run(c, "make html")

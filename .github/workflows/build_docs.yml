@@ -34,5 +34,7 @@ jobs:
         run: inv test-stubs
       - name: Type check
         run: inv type-check
+      - name: Check API docs are up to date
+        run: inv apidocs --check
       - name: Build Docs
         run : inv build-docs
