@@ -7,7 +7,7 @@ import pytest
 from visionsim.cli import blender as cli
 from visionsim.dataset import Metadata
 from visionsim.simulate.blender import INDEX_PADDING
-from visionsim.simulate.config import RenderConfig
+from visionsim.simulate.config import CyclesConfig, RenderConfig
 
 SCENE = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
 FRAME = 11
@@ -17,7 +17,9 @@ FRAME = 11
 # host's OptiX kernels and works on CI machines without a GPU.
 def test_render_frame(tmp_path, executable):
     """``blender.render-frame`` renders the requested frame and records its camera pose."""
-    config = RenderConfig(include_frames=True, executable=executable, width=50, height=50, device_type="cpu")
+    config = RenderConfig(
+        include_frames=True, executable=executable, width=50, height=50, cycles=CyclesConfig(device_type="cpu")
+    )
     frames_dir = tmp_path / "frames"
 
     cli.render_frame(SCENE, tmp_path, config, frame=FRAME)
@@ -34,7 +36,9 @@ def test_render_frame(tmp_path, executable):
 
 def test_render_frame_matches_animation(tmp_path, executable):
     """A single-frame render matches what ``render-animation`` produces for the same index."""
-    config = RenderConfig(include_frames=True, executable=executable, width=50, height=50, device_type="cpu")
+    config = RenderConfig(
+        include_frames=True, executable=executable, width=50, height=50, cycles=CyclesConfig(device_type="cpu")
+    )
 
     cli.render_frame(SCENE, tmp_path / "frame", config, frame=FRAME)
     cli.render_animation(SCENE, tmp_path / "anim", config, frame_start=FRAME, frame_end=FRAME)
@@ -57,7 +61,9 @@ def test_render_frame_matches_animation(tmp_path, executable):
 
 def test_render_frame_warns_on_multiple_jobs(tmp_path, executable, caplog):
     """``blender.render-frame`` warns that job fan-out is ignored, but still renders."""
-    config = RenderConfig(include_frames=True, executable=executable, jobs=3, width=50, height=50, device_type="cpu")
+    config = RenderConfig(
+        include_frames=True, executable=executable, jobs=3, width=50, height=50, cycles=CyclesConfig(device_type="cpu")
+    )
 
     with caplog.at_level("WARNING"):
         cli.render_frame(SCENE, tmp_path, config, frame=FRAME)
@@ -99,3 +105,11 @@ def test_autoscale_single_gpu_divides_free_vram(monkeypatch):
 
     assert config.jobs == 4
     assert config.autoscale
+
+
+def test_autoscale_eevee_forces_single_job(caplog):
+    config = cli._resolve_autoscale(RenderConfig(engine="EEVEE", autoscale=True))
+
+    assert config.jobs == 1
+    assert not config.autoscale
+    assert "Cannot autoscale EEVEE" in caplog.text

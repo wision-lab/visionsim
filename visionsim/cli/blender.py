@@ -60,6 +60,13 @@ def _resolve_autoscale(config: RenderConfig) -> RenderConfig:
     if not config.autoscale:
         return config
 
+    if config.engine == "EEVEE":
+        _log.warning("Cannot autoscale EEVEE render jobs on one GPU; using a single render job.")
+        config.autoscale = False
+        config.max_job_vram = None
+        config.jobs = 1
+        return config
+
     if config.max_job_vram is None:
         raise ValueError("Autoscaling requires `max_job_vram`, the VRAM budget per job (e.g. `8GB`).")
     if config.max_job_vram <= 0:
@@ -484,11 +491,12 @@ def optimize_rate(
     # Build a lightweight probe config: coarse resolution, flows only, single job, no previews, low samples.
     probe_config = deepcopy(config)
     probe_config.resolution_percentage = resolution_percentage
-    probe_config.max_samples = 1
-    probe_config.adaptive_threshold = 0.0
+    probe_config.cycles.max_samples = 1
+    probe_config.cycles.adaptive_threshold = 0.0
+    probe_config.eevee.samples = 1
     probe_config.include_flows = True
 
-    probe_config.use_denoising = False
+    probe_config.cycles.use_denoising = False
     probe_config.include_frames = False
     probe_config.include_composites = False
     probe_config.include_diffuse_pass = False

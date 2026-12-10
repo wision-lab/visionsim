@@ -16,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from multiprocessing import Process
@@ -23,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from visionsim.simulate.config import ThermalConfig
-from visionsim.types import FILE
+from visionsim.types import FILE, RENDER_ENGINES
 
 # Import only when type checking as to not introduce
 # dependency for blender. Block module typechecking.
@@ -55,7 +56,7 @@ except ImportError:
 # out as we use `bpy is None` as a quick check to see if within blender and
 # these might fail independently.
 try:
-    from visionsim.simulate.compat import file_output_node
+    from visionsim.simulate.compat import file_output_node, pass_socket, resolve_engine
     from visionsim.simulate.nodes import (  # type: ignore
         colorize_indices_node_group,
         flow_preview_node_group,
@@ -79,7 +80,6 @@ import numpy as np
 import rpyc  # type: ignore
 import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
-from peewee import SqliteDatabase
 
 from visionsim.camera import (
     _fisheye_sensor_dimensions,
@@ -87,7 +87,7 @@ from visionsim.camera import (
     _fit_opencv_fisheye_from_mapping,
     perspective_intrinsics,
 )
-from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
+from visionsim.simulate.schema import _MODELS, _Camera, _Data, _Frame, _sqlite_database
 
 # Enable server-side logging
 logging.basicConfig(level=logging.WARNING, format="%(message)s", datefmt="[%X]", handlers=handlers)
@@ -671,7 +671,7 @@ class BlenderService(rpyc.Service):
             self.log.info(f"Database at {db_path} already exists, overwriting...")
             db_path.unlink()
 
-        db = SqliteDatabase(str(db_path), pragmas=_DEFAULT_PRAGMAS)
+        db = _sqlite_database(db_path)
         self._outputs[subpath] = (node, slot, db, camera_defaults)
 
     def _include_output(
@@ -1329,18 +1329,21 @@ class BlenderService(rpyc.Service):
         """Shared logic for including segmentation or material ID maps."""
         # TODO: Enable assignment of custom IDs for certain objects via a dictionary.
 
-        if self.scene.render.engine.upper() != "CYCLES":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family == "EEVEE":
+            raise RuntimeError(f"EEVEE does not support object/material index passes; use Cycles for {id_type}.")
+        if family != "CYCLES":
             self.log.warning(f"Cannot produce {id_type} map when not using CYCLES.")
             return
 
         if id_type == "segmentations":
             self.view_layer.use_pass_object_index = True
-            pass_idx_name = "Object Index" if bpy.app.version >= (5, 0, 0) else "IndexOB"
+            pass_idx_name = pass_socket("Object Index")
             data = bpy.data.objects
             label = "Segmentation"
         elif id_type == "materials":
             self.view_layer.use_pass_material_index = True
-            pass_idx_name = "Material Index" if bpy.app.version >= (5, 0, 0) else "IndexMA"
+            pass_idx_name = pass_socket("Material Index")
             data = bpy.data.materials
             label = "Material"
         else:
@@ -1498,26 +1501,26 @@ class BlenderService(rpyc.Service):
                 before saving. The colour pass is left undenoised as it is noise-free by nature.
                 Has no effect when not using Cycles. Defaults to True.
         """
-        engine = self.scene.render.engine.upper()
-        if engine == "CYCLES":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family == "CYCLES":
             # (pass_name, subpath, apply_denoise)
             passes = [
-                ("Diffuse Direct" if bpy.app.version >= (5, 0, 0) else "DiffDir", "diffuse/direct", denoise),
-                ("Diffuse Indirect" if bpy.app.version >= (5, 0, 0) else "DiffInd", "diffuse/indirect", denoise),
-                ("Diffuse Color" if bpy.app.version >= (5, 0, 0) else "DiffCol", "diffuse/color", False),
+                (pass_socket("Diffuse Direct"), "diffuse/direct", denoise),
+                (pass_socket("Diffuse Indirect"), "diffuse/indirect", denoise),
+                (pass_socket("Diffuse Color"), "diffuse/color", False),
             ]
             self.view_layer.use_pass_diffuse_direct = True
             self.view_layer.use_pass_diffuse_indirect = True
             self.view_layer.use_pass_diffuse_color = True
-        elif engine == "BLENDER_EEVEE" or engine == "BLENDER_EEVEE_NEXT":
+        elif family == "EEVEE":
             passes = [
-                ("DiffDir", "diffuse/light", False),
-                ("DiffCol", "diffuse/color", False),
+                (pass_socket("Diffuse Direct"), "diffuse/light", False),
+                (pass_socket("Diffuse Color"), "diffuse/color", False),
             ]
-            self.view_layer.use_pass_diffuse_light = True
+            self.view_layer.use_pass_diffuse_direct = True
             self.view_layer.use_pass_diffuse_color = True
         else:
-            self.log.warning(f"Diffuse passes are not supported for engine {engine}")
+            self.log.warning(f"Diffuse passes are not supported for engine {self.scene.render.engine}")
             return
 
         for pass_name, subpath, apply_denoise in passes:
@@ -1559,26 +1562,26 @@ class BlenderService(rpyc.Service):
                 before saving. The colour pass is left undenoised as it is noise-free by nature.
                 Has no effect when not using Cycles. Defaults to True.
         """
-        engine = self.scene.render.engine.upper()
-        if engine == "CYCLES":
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family == "CYCLES":
             # (pass_name, subpath, apply_denoise)
             passes = [
-                ("Glossy Direct" if bpy.app.version >= (5, 0, 0) else "GlossDir", "specular/direct", denoise),
-                ("Glossy Indirect" if bpy.app.version >= (5, 0, 0) else "GlossInd", "specular/indirect", denoise),
-                ("Glossy Color" if bpy.app.version >= (5, 0, 0) else "GlossCol", "specular/color", False),
+                (pass_socket("Glossy Direct"), "specular/direct", denoise),
+                (pass_socket("Glossy Indirect"), "specular/indirect", denoise),
+                (pass_socket("Glossy Color"), "specular/color", False),
             ]
             self.view_layer.use_pass_glossy_direct = True
             self.view_layer.use_pass_glossy_indirect = True
             self.view_layer.use_pass_glossy_color = True
-        elif engine == "BLENDER_EEVEE" or engine == "BLENDER_EEVEE_NEXT":
+        elif family == "EEVEE":
             passes = [
-                ("GlossDir", "specular/light", False),
-                ("GlossCol", "specular/color", False),
+                (pass_socket("Glossy Direct"), "specular/light", False),
+                (pass_socket("Glossy Color"), "specular/color", False),
             ]
-            self.view_layer.use_pass_specular_light = True
-            self.view_layer.use_pass_specular_color = True
+            self.view_layer.use_pass_glossy_direct = True
+            self.view_layer.use_pass_glossy_color = True
         else:
-            self.log.warning(f"Specular passes are not supported for engine {engine}")
+            self.log.warning(f"Specular passes are not supported for engine {self.scene.render.engine}")
             return
 
         for pass_name, subpath, apply_denoise in passes:
@@ -2381,6 +2384,12 @@ class BlenderService(rpyc.Service):
         self._use_animation = enable
 
     @staticmethod
+    def _is_software_renderer(renderer: str) -> bool:
+        """Return whether a Blender GPU renderer string is a software rasterizer."""
+        renderer = renderer.lower()
+        return any(name in renderer for name in ("llvmpipe", "softpipe", "swrast", "software"))
+
+    @staticmethod
     def _select_devices(devices: Iterable[Any], device_type: str, use_cpu: bool) -> list[Any]:
         """Pick the devices of the requested type, plus the CPU when ``use_cpu`` is set.
 
@@ -2397,6 +2406,71 @@ class BlenderService(rpyc.Service):
         if use_cpu and device_type != "CPU":
             selected += [d for d in devices if d.type == "CPU"]
         return selected
+
+    @require_initialized_service
+    def exposed_set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+        family, resolved = resolve_engine(engine, self.scene.render.engine)
+
+        self.scene.render.engine = resolved
+        if family == "EEVEE":
+            try:
+                import gpu  # type: ignore
+
+                if hasattr(gpu, "init"):
+                    gpu.init()
+                renderer = gpu.platform.renderer_get()
+            except Exception:  # noqa: BLE001
+                renderer = ""
+            if renderer and self._is_software_renderer(renderer):
+                self.log.warning(f"EEVEE is using software rendering ({renderer}).")
+
+        self.log.info(f"Using render engine {resolved}.")
+        return family or resolved
+
+    @require_initialized_service
+    def exposed_eevee_settings(
+        self,
+        samples: int = 64,
+        use_raytracing: bool = False,
+        use_shadows: bool = True,
+        use_taa: bool = False,
+    ) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
+
+        Raises:
+            ValueError: raised when samples is not positive.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family != "EEVEE":
+            self.log.debug("Skipping EEVEE settings; scene is not using EEVEE.")
+            return
+
+        if samples <= 0:
+            raise ValueError(f"`samples` must be positive, got {samples}.")
+        self.scene.eevee.taa_render_samples = samples
+        self.scene.eevee.use_raytracing = use_raytracing
+        self.scene.eevee.use_shadows = use_shadows
+        self.scene.eevee.use_taa_reprojection = use_taa
 
     @require_initialized_service
     def exposed_cycles_settings(
@@ -2428,9 +2502,7 @@ class BlenderService(rpyc.Service):
             list[str]: Name of activated devices.
         """
         if self.scene.render.engine.upper() != "CYCLES":
-            self.log.warning(
-                f"Using {self.scene.render.engine.upper()} rendering engine, with default OpenGL rendering device(s)."
-            )
+            self.log.debug("Skipping Cycles settings; scene is not using Cycles.")
             return []
 
         if use_denoising is not None:
@@ -2449,6 +2521,7 @@ class BlenderService(rpyc.Service):
         if not cycles_preferences.devices:
             raise RuntimeError("No devices found!")
 
+        activated_devices = []
         if device_type:
             if use_cpu is None:
                 raise ValueError("Parameter `use_cpu` needs to be set if setting device type.")
@@ -2457,9 +2530,10 @@ class BlenderService(rpyc.Service):
                 device.use = False
 
             requested = device_type.upper()
-            activated_devices = []
+            selected = self._select_devices(cycles_preferences.devices, requested, use_cpu)
+            gpu_devices = [device for device in selected if device.type.upper() != "CPU"]
 
-            for device in self._select_devices(cycles_preferences.devices, requested, use_cpu):
+            for device in selected:
                 self.log.info(f"Activated device {device.name}, {device.type}")
                 activated_devices.append(device.name)
                 device.use = True
@@ -2468,8 +2542,13 @@ class BlenderService(rpyc.Service):
             gpu = requested not in ("CPU", "NONE")
             cycles_preferences.compute_device_type = requested if gpu else "NONE"
             self.scene.cycles.device = "GPU" if gpu else "CPU"
-            return activated_devices
-        return []
+            renders_on_cpu = not gpu or not gpu_devices
+        else:
+            renders_on_cpu = self.scene.cycles.device == "CPU"
+
+        if renders_on_cpu:
+            self.log.warning("Cycles is using CPU rendering; renders will be slower than on a GPU device.")
+        return activated_devices
 
     @require_initialized_service
     def exposed_unbind_camera(self, clear_animations: bool = True) -> None:
@@ -2957,6 +3036,148 @@ class BlenderService(rpyc.Service):
         if step is not None:
             self.scene.frame_step = step
 
+    def _frame_indices(self, frame: int) -> tuple[str, str]:
+        """Return the subfolder and filename stem for a frame."""
+        return (
+            f"{frame // ITEMS_PER_SUBFOLDER:04}",
+            f"{frame % ITEMS_PER_SUBFOLDER:0{INDEX_PADDING}}",
+        )
+
+    def _warn_if_no_outputs(self) -> None:
+        if not self._outputs and not self._warned_no_outputs:
+            self.log.warning(
+                "No outputs are selected, so nothing will be rendered. "
+                "Consider including different types of ground truth annotations using "
+                "the `include_X` methods (eg: `include_frames`) or equivalently using "
+                "`--config.include-frames` if using the CLI."
+            )
+            self._warned_no_outputs = True
+
+    def _frame_output_paths(self, frame: int) -> dict[str, Path]:
+        """Return the expected output path for every registered output at ``frame``."""
+        folder_index, frame_index = self._frame_indices(frame)
+        paths = {}
+        for subpath, (node, slot, *_) in self._outputs.items():
+            if subpath == "composites":
+                path = (self.root_path / subpath / folder_index / frame_index).with_suffix(
+                    self.scene.render.file_extension
+                )
+            else:
+                path = self.root_path / subpath / folder_index / f"{frame_index}{Path(slot.name).suffix}"
+            paths[subpath] = path
+        return paths
+
+    def _set_output_locations(self, frame: int, *, staging_root: Path | None = None) -> None:
+        """Point outputs at ``frame``.
+
+        ``staging_root`` redirects writes into a per-frame staging directory. In that
+        mode ``slot.name`` is deliberately left unchanged: Blender versions differ in
+        how they expand it, and the staged file is renamed to the canonical path later.
+        Only its extension is used when computing that final path.
+
+        Final paths are computed separately by :meth:`_frame_output_paths`.
+        """
+        folder_index, frame_index = self._frame_indices(frame)
+        output_root = staging_root or self.root_path
+
+        for subpath, (node, slot, *_) in self._outputs.items():
+            leaf = str(frame) if staging_root is not None else folder_index
+            target = output_root / subpath / leaf
+            target.mkdir(parents=True, exist_ok=True)
+            if subpath == "composites":
+                suffix = os.sep if staging_root is not None else os.sep + frame_index
+                self.scene.render.filepath = str(target) + suffix
+            else:
+                if bpy.app.version >= (5, 0, 0):
+                    node.directory = str(target)
+                else:
+                    node.base_path = str(target)
+                if staging_root is None:
+                    slot.name = f"{frame_index}{Path(slot.name).suffix}"
+
+    def _save_frame_metadata(self, frame: int) -> None:
+        paths = self._frame_output_paths(frame)
+        self._save_metadata(
+            paths={k: p.relative_to(self.root_path / k) for k, p in paths.items()},
+            transform_matrix=self.exposed_camera_extrinsics().tolist(),
+            camera_info=self.exposed_camera_info(),
+            index=frame,
+        )
+
+    @contextmanager
+    def _temporary_scene_range(self, start: int, end: int, step: int) -> Iterator[None]:
+        """Temporarily set the scene frame range."""
+        original = self.scene.frame_start, self.scene.frame_end, self.scene.frame_step
+        self.scene.frame_start, self.scene.frame_end, self.scene.frame_step = start, end, step
+        try:
+            yield
+        finally:
+            self.scene.frame_start, self.scene.frame_end, self.scene.frame_step = original
+
+    @contextmanager
+    def _preserve_render_filepath(self) -> Iterator[None]:
+        """Restore the scene render filepath after a batch changes it."""
+        original = self.scene.render.filepath
+        try:
+            yield
+        finally:
+            self.scene.render.filepath = original
+
+    def _render_batch(
+        self, frame_start: int, frame_end: int, frame_step: int, update_fn: UpdateFn | None = None
+    ) -> None:
+        """Render one contiguous run through Blender's animation loop.
+
+        Outputs go to per-frame staging directories because Blender versions differ in
+        how they expand file-output filenames. Each frame is renamed to the canonical
+        dataset path in ``render_post``; the next frame's directory is staged there too.
+        Without a composites output, the main render result is also staged and discarded.
+        """
+        self.root_path.mkdir(parents=True, exist_ok=True)
+        with (
+            self._temporary_scene_range(frame_start, frame_end, frame_step),
+            self._preserve_render_filepath(),
+            tempfile.TemporaryDirectory(prefix=".visionsim-batch-", dir=self.root_path) as staging,
+        ):
+            staging_root = Path(staging)
+            if "composites" not in self._outputs:
+                # Animation rendering always writes the main result to
+                # ``scene.render.filepath``; keep it disposable.
+                main = staging_root / "main"
+                main.mkdir(parents=True, exist_ok=True)
+                self.scene.render.filepath = str(main) + os.sep
+            self._set_output_locations(frame_start, staging_root=staging_root)
+
+            def _post(scene: bpy.types.Scene, *_: Any) -> None:
+                # The render loop may not have flushed the frame's depsgraph by the
+                # time post-render handlers run; refresh before reading the camera.
+                bpy.context.view_layer.update()
+                current = scene.frame_current
+
+                for subpath, final_path in self._frame_output_paths(current).items():
+                    # Staging is one file per output per frame; anything else is ambiguous.
+                    source_dir = staging_root / subpath / str(current)
+                    sources = [path for path in source_dir.glob("*") if path.is_file()]
+                    if len(sources) != 1:
+                        raise RuntimeError(
+                            f"Expected one staged output for '{subpath}' at frame {current}, "
+                            f"found {len(sources)} in {source_dir}."
+                        )
+                    (source,) = sources
+                    final_path.parent.mkdir(parents=True, exist_ok=True)
+                    source.replace(final_path)
+                if current + frame_step <= frame_end:
+                    self._set_output_locations(current + frame_step, staging_root=staging_root)
+                self._save_frame_metadata(current)
+
+                if update_fn is not None:
+                    update_fn(advance=1)
+
+            with ExitStack() as stack:
+                bpy.app.handlers.render_post.append(_post)
+                stack.callback(bpy.app.handlers.render_post.remove, _post)
+                bpy.ops.render.render(animation=True)
+
     @require_initialized_service
     def exposed_render_current_frame(self, allow_skips=True, dry_run=False) -> None:
         """Generates a single frame in Blender at the current camera location,
@@ -2971,33 +3192,11 @@ class BlenderService(rpyc.Service):
                 Applies to every selected output; the render is skipped only when all of them exist. Defaults to True.
             dry_run (bool, optional): if true, nothing will be rendered at all. Defaults to False.
         """
-        folder_index = f"{self.scene.frame_current // ITEMS_PER_SUBFOLDER:04}"
-        frame_index = f"{self.scene.frame_current % ITEMS_PER_SUBFOLDER:0{INDEX_PADDING}}"
-        paths = {}
-
-        if not self._outputs and not self._warned_no_outputs:
-            self.log.warning(
-                "No outputs are selected, so nothing will be rendered. "
-                "Consider including different types of ground truth annotations using "
-                "the `include_X` methods (eg: `include_frames`) or equivalently using "
-                "`--config.include-frames` if using the CLI."
-            )
-            self._warned_no_outputs = True
-
-        for subpath, (node, slot, *_) in self._outputs.items():
-            if subpath == "composites":
-                self.scene.render.filepath = str(self.root_path / subpath / folder_index / frame_index)
-                paths[subpath] = Path(self.scene.render.filepath).with_suffix(self.scene.render.file_extension)
-            else:
-                if bpy.app.version >= (5, 0, 0):
-                    node.directory = str(self.root_path / subpath / folder_index)
-                else:
-                    node.base_path = str(self.root_path / subpath / folder_index)
-                slot.name = str(Path(slot.name).with_stem(frame_index).name)
-                paths[subpath] = self.root_path / subpath / folder_index / slot.name
-
-        for path in paths.values():
-            path.parent.mkdir(parents=True, exist_ok=True)
+        frame = self.scene.frame_current
+        folder_index, frame_index = self._frame_indices(frame)
+        self._warn_if_no_outputs()
+        self._set_output_locations(frame)
+        paths = self._frame_output_paths(frame)
 
         if not dry_run:  # noqa: SIM102
             # Render frame(s), skip the render iff all files exist and `allow_skips`
@@ -3077,12 +3276,7 @@ class BlenderService(rpyc.Service):
                     path.with_stem(f"{self.scene.frame_current:04}").rename(path)
 
         # Update databases with frame paths and camera info
-        self._save_metadata(
-            paths={k: p.relative_to(self.root_path / k) for k, p in paths.items()},
-            transform_matrix=self.exposed_camera_extrinsics().tolist(),
-            camera_info=self.exposed_camera_info(),
-            index=self.scene.frame_current,
-        )
+        self._save_frame_metadata(frame)
 
     @require_initialized_service
     def exposed_render_frame(self, frame_number: int, allow_skips=True, dry_run=False) -> None:
@@ -3137,6 +3331,34 @@ class BlenderService(rpyc.Service):
                 f"#{self.scene.frame_end} (with step={self.scene.frame_step}), but you requested "
                 f"some frames between #{frame_start} and to #{frame_end} to be rendered.\n"
             )
+
+        ordered = sorted(frame_numbers)
+        # include_thermal() sets _thermal_radiance; prepare_thermal/transient can
+        # also require the per-frame path without registering a radiance output.
+        has_thermal = (
+            self._thermal_radiance is not None
+            or self._thermal_transient is not None
+            or self._thermal_atlas_plan is not None
+        )
+        if not dry_run and not has_thermal and len(ordered) > 1:
+            # Batch only a single arithmetic run; mixed steps use the per-frame path.
+            first_step = ordered[1] - ordered[0]
+            is_contiguous = first_step > 0 and all(
+                right - left == first_step for left, right in itertools.pairwise(ordered)
+            )
+            # Leave existing files to the per-frame path so its skip and metadata
+            # semantics are preserved.
+            skip_existing = allow_skips and (
+                not self._outputs
+                or any(
+                    all(path.exists() for path in paths.values())
+                    for paths in (self._frame_output_paths(frame) for frame in ordered)
+                )
+            )
+            if is_contiguous and not skip_existing:
+                self._warn_if_no_outputs()
+                self._render_batch(ordered[0], ordered[-1], first_step, update_fn=update_fn)
+                return
 
         # If we request to render frames outside the nominal animation range,
         # blender will just wrap around and go back to that range. As a workaround,
@@ -3296,7 +3518,7 @@ class BlenderService(rpyc.Service):
             if (db_path := blasts / "transforms.db").exists():
                 self.log.info(f"Database at {db_path} already exists, overwriting...")
                 db_path.unlink()
-            self._outputs["playblast"] = (None, None, SqliteDatabase(db_path, pragmas=_DEFAULT_PRAGMAS), {})
+            self._outputs["playblast"] = (None, None, _sqlite_database(db_path), {})
 
         # Render, letting any error (e.g. no GL context, missing ffmpeg) propagate from Blender itself.
         # Viewport rendering needs a live window/3D-viewport context, which is invalidated by loading
@@ -4004,6 +4226,9 @@ class BlenderClients(tuple):
         Raises:
             RuntimeError: raised if trying to render frames beyond blender's limits.
         """
+        # An empty client collection has nothing to render; divmod would divide by zero.
+        if not self:
+            return
 
         # Set total number of steps, disable updates of total from child processes
         def ignore_total(*args, total=None, **kwargs):
@@ -4013,12 +4238,18 @@ class BlenderClients(tuple):
         if update_fn is not None:
             update_fn(total=len(frame_numbers))
 
-        # Equivalent to more-itertools' distribute (round-robin)
-        children = itertools.tee(frame_numbers, len(self))
-        frame_chunks = [itertools.islice(it, index, None, len(self)) for index, it in enumerate(children)]
-
-        for client, frames in zip(self, frame_chunks):
-            client.render_frames_async(frames, allow_skips=allow_skips, dry_run=dry_run, update_fn=ignore_total)
+        # Contiguous balanced chunks let each client batch without rendering
+        # alternating frames.
+        frames = list(frame_numbers)
+        chunk_size, remainder = divmod(len(frames), len(self))
+        start = 0
+        for index, client in enumerate(self):
+            end = start + chunk_size + int(index < remainder)
+            if end > start:
+                client.render_frames_async(
+                    frames[start:end], allow_skips=allow_skips, dry_run=dry_run, update_fn=ignore_total
+                )
+            start = end
 
         # Important: wait for all async renders to finish
         self.wait()
@@ -4078,7 +4309,7 @@ class BlenderClients(tuple):
 
     def wait(self) -> None:
         """Wait for all clients at once."""
-        awaitables = [client.awaitable for client in self]
+        awaitables = [client.awaitable for client in self if client.awaitable is not None]
 
         while awaitables:
             awaitables = [a for a in awaitables if a._waiting()]

@@ -50,7 +50,7 @@ def test_transient_rpc_workers(render_domain, tmp_path):
     from dataclasses import asdict
 
     from visionsim.simulate.blender import BlenderClients
-    from visionsim.simulate.config import RenderConfig, ThermalConfig
+    from visionsim.simulate.config import CyclesConfig, RenderConfig, ThermalConfig
     from visionsim.simulate.job import render_job
 
     executable = os.environ.get("VSIM_BLENDER") or shutil.which("blender")
@@ -110,9 +110,7 @@ def test_transient_rpc_workers(render_domain, tmp_path):
             thermal=thermal,
             height=48,
             width=64,
-            device_type="cpu",
-            max_samples=2,
-            use_denoising=False,
+            cycles=CyclesConfig(device_type="cpu", max_samples=2, use_denoising=False),
             use_motion_blur=False,
             allow_skips=False,
         )
@@ -188,7 +186,7 @@ def test_static_render_from_config_file(tmp_path):
     import OpenEXR
 
     from visionsim.simulate.blender import BlenderClient
-    from visionsim.simulate.config import RenderConfig, ThermalConfig
+    from visionsim.simulate.config import CyclesConfig, RenderConfig, ThermalConfig
     from visionsim.simulate.job import frame_job
 
     executable = os.environ.get("VSIM_BLENDER") or shutil.which("blender")
@@ -202,9 +200,7 @@ def test_static_render_from_config_file(tmp_path):
         previews=False,
         height=48,
         width=64,
-        device_type="cpu",
-        max_samples=2,
-        use_denoising=False,
+        cycles=CyclesConfig(device_type="cpu", max_samples=2, use_denoising=False),
         use_motion_blur=False,
         allow_skips=False,
         thermal=ThermalConfig(

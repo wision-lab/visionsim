@@ -378,7 +378,9 @@ def _fit_blender_fisheye(
     }
 
 
-def _invert_fisheye_radial(theta_d: npt.NDArray[np.floating], k1: float, k2: float, k3: float, k4: float) -> npt.NDArray[np.floating]:
+def _invert_fisheye_radial(
+    theta_d: npt.NDArray[np.floating], k1: float, k2: float, k3: float, k4: float
+) -> npt.NDArray[np.floating]:
     """Invert OpenCV's radial polynomial for per-pixel unprojection.
 
     The fit functions produce OpenCV coefficients from Blender's projection. They do
@@ -502,9 +504,7 @@ def fisheye_depth_to_points(
         raise ValueError(f"Focal lengths must be positive, got ({fl_x}, {fl_y}).")
 
     rows, cols = np.indices(depth.shape)
-    return _fisheye_depth_to_points(
-        depth, cols, rows, fl_x=fl_x, fl_y=fl_y, cx=cx, cy=cy, k1=k1, k2=k2, k3=k3, k4=k4
-    )
+    return _fisheye_depth_to_points(depth, cols, rows, fl_x=fl_x, fl_y=fl_y, cx=cx, cy=cy, k1=k1, k2=k2, k3=k3, k4=k4)
 
 
 def perspective_depth_to_range(

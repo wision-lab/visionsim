@@ -13,6 +13,14 @@ Added
 
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
+- EEVEE Next support via ``--config.engine EEVEE``, including frames, depth, normal, flow,
+  point maps, diffuse/specular light passes, and thermal rendering after the Cycles bake.
+  Segmentation and material maps remain Cycles-only.
+- Warnings when EEVEE falls back to a software renderer or Cycles falls back to CPU.
+- ``eevee.use_taa`` makes EEVEE temporal reprojection opt-in. It stays off by
+  default so frame order and job partitioning do not change output.
+- An EEVEE tutorial covering engine selection, scene preparation, light probes, raytracing,
+  and why EEVEE output differs from Cycles.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including
@@ -22,6 +30,15 @@ Added
 Changed
 ^^^^^^^
 
+- Cycles settings moved under ``config.cycles``: ``device_type``, ``adaptive_threshold``,
+  ``max_samples``, and ``use_denoising``. CLI flags become ``--config.cycles.*``.
+  Python callers must construct ``RenderConfig(cycles=CyclesConfig(...))`` instead of
+  passing those fields directly to ``RenderConfig``.
+- Multi-frame renders now batch contiguous frames through Blender's animation loop instead
+  of issuing one still render per frame, avoiding repeated render-engine initialization.
+  Output paths, metadata, skip handling, and thermal fallback are unchanged. Multi-client
+  jobs now split frames into contiguous chunks. EEVEE benefits most; benchmark the target
+  scene, resolution, and sample counts before choosing an engine.
 - Camera metadata now declares ``camera_model="OPENCV"`` for perspective cameras and
   ``"OPENCV_FISHEYE"`` for panorama cameras.
 - Panorama cameras require Cycles, or EEVEE on Blender 5.3+. Playblast rejects panoramas.

@@ -110,12 +110,12 @@ The `attic scene <https://drive.google.com/drive/folders/1gRxhL3rbGDTfgKytre8Wkb
     visionsim blender.render-frame attic.blend ./attic-frame \
         --frame 410 \
         --config.resolution-percentage 200 \
-        --config.max-samples 1024 \
+        --config.cycles.max-samples 1024 \
         --config.frames.file-format OPEN_EXR \
         --config.frames.bit-depth 32 \
         --config.frames.exr-codec ZIP
 
-The :meth:`blender.render-frame command <visionsim.cli.blender.render_frame>` renders one frame index with the output layout and metadata ``blender.render-animation`` would write for it, so the result is a dataset holding a single ``attic-frame/frames/0000/410.exr``. The blend renders at 512x512, so ``resolution-percentage 200`` writes 1024x1024, and ``max-samples 1024`` keeps the pushed exposures below clean.
+The :meth:`blender.render-frame command <visionsim.cli.blender.render_frame>` renders one frame index with the output layout and metadata ``blender.render-animation`` would write for it, so the result is a dataset holding a single ``attic-frame/frames/0000/410.exr``. The blend renders at 512x512, so ``resolution-percentage 200`` writes 1024x1024, and ``cycles.max-samples 1024`` keeps the pushed exposures below clean.
 
 The file stores scene-linear radiance per channel: the values are unbounded, and the skylights in this frame reach about 1.8 while the darkest corners sit near ``1e-4``. That ratio is what an 8-bit file cannot carry, since PNG/JPEG clip everything above 1.0 and quantize the rest to 256 levels.
 

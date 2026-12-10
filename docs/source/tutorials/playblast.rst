@@ -79,7 +79,7 @@ Blender 4.2 or newer is required. The viewport renderer used here is unavailable
 
 No ground truth annotations are produced. Depths, normals, flows, segmentations, materials, diffuse/specular passes and point maps are all silently dropped. The ``include_*`` fields of :class:`RenderConfig <visionsim.simulate.config.RenderConfig>` have no effect here; only the color preview is written.
 
-Viewport settings come from the blend-file. Engine, shading, anti-aliasing and sampling are whatever the viewport is set to. ``RenderConfig`` options that only apply to Cycles, such as ``device_type``, ``max_samples`` or ``use_denoising``, are ignored.
+Viewport settings come from the blend-file. Engine, shading, anti-aliasing and sampling are whatever the viewport is set to. ``RenderConfig`` options that only apply to Cycles, such as ``cycles.device_type``, ``cycles.max_samples`` or ``cycles.use_denoising``, are ignored.
 
 Playblasts always run in a single job. ``config.jobs`` and ``config.autoscale`` are ignored, because the output is a single shared file that isn't safe to write from multiple processes. Parallelizing across scenes with :meth:`BlenderClients.pool <visionsim.simulate.blender.BlenderClients.pool>` still works.
 

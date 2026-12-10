@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from visionsim.types import EXR_CODECS, FILE_FORMATS, MemSize
+from visionsim.types import EXR_CODECS, FILE_FORMATS, RENDER_ENGINES, MemSize
 from visionsim.utils.config_file import ConfigIO
 
 
@@ -157,6 +157,44 @@ class PointsConfig:
 
 
 @dataclass
+class CyclesConfig:
+    """For more information see :meth:`cycles_settings <visionsim.simulate.blender.BlenderService.exposed_cycles_settings>`."""
+
+    device_type: Literal["cpu", "cuda", "optix", "metal"] = "optix"
+    """Name of device to use, one of "cpu", "cuda", "optix", "metal", etc"""
+    adaptive_threshold: float = 0.05
+    """Noise threshold of rendered images, for higher quality frames make this threshold smaller.
+    The default value is intentionally a little high to speed up renders"""
+    max_samples: int = 256
+    """Maximum number of samples per pixel to take"""
+    use_denoising: bool = True
+    """If enabled, a denoising pass will be used"""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.max_samples, bool) or self.max_samples < 1:
+            raise ValueError("cycles.max_samples must be a positive integer")
+
+
+@dataclass
+class EeveeConfig:
+    """For more information see :meth:`eevee_settings <visionsim.simulate.blender.BlenderService.exposed_eevee_settings>`."""
+
+    samples: int = 64
+    """TAA render samples per frame."""
+    use_raytracing: bool = False
+    """Enable screen-space ray tracing."""
+    use_shadows: bool = True
+    """Enable shadows."""
+    use_taa: bool = False
+    """Reuse previous frames during TAA. Output can depend on frame order and job
+    partitioning."""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.samples, bool) or self.samples < 1:
+            raise ValueError("eevee.samples must be a positive integer")
+
+
+@dataclass
 class ThermalConfig:
     mode: Literal["STATIC", "TRANSIENT"] = "STATIC"
     """TRANSIENT follows scene animation and preserves temperatures between frames."""
@@ -287,6 +325,12 @@ class RenderConfig(ConfigIO):
     """Width of rendered frames in pixels"""
     resolution_percentage: int = 100
     """Percentage of the original resolution to render at"""
+    engine: RENDER_ENGINES | None = None
+    """Render engine to use. None inherits the blend file's engine."""
+    cycles: CyclesConfig = field(default_factory=CyclesConfig)
+    """Cycles render settings."""
+    eevee: EeveeConfig = field(default_factory=EeveeConfig)
+    """EEVEE render settings."""
     include_composites: bool = False
     """If true, enable composited outputs"""
     composites: CompositesConfig = field(default_factory=CompositesConfig)
@@ -341,15 +385,6 @@ class RenderConfig(ConfigIO):
     """Maximum allowed time in seconds to wait to connect to render instance; zero uses the assigned port directly"""
     autoexec: bool = True
     """If true, allow python execution of embedded scripts (warning: potentially dangerous)"""
-    device_type: Literal["cpu", "cuda", "optix", "metal"] = "optix"
-    """Name of device to use, one of "cpu", "cuda", "optix", "metal", etc"""
-    adaptive_threshold: float = 0.05
-    """Noise threshold of rendered images, for higher quality frames make this threshold smaller. 
-    The default value is intentionally a little high to speed up renders"""
-    max_samples: int = 256
-    """Maximum number of samples per pixel to take"""
-    use_denoising: bool = True
-    """If enabled, a denoising pass will be used"""
     log_dir: Path = Path("logs/")
     """Directory to use for logging"""
     allow_skips: bool = True

@@ -73,17 +73,27 @@ def _prepare_render_job(
         output_blend_file (str | os.PathLike | None, optional): If set, write the modified blend file to
             this path. Defaults to not saving.
     """
+    raw_include_all = config.include_all
+    raw_ids = config.include_segmentations or config.include_materials
     config = config.resolved()
-    _log_config(config, "Resolved configuration")
     _prepare_render(client, blend_file, root, config)
 
-    client.cycles_settings(
-        device_type=config.device_type,
-        adaptive_threshold=config.adaptive_threshold,
-        use_denoising=config.use_denoising,
-        max_samples=config.max_samples,
-        use_cpu=True,
-    )
+    engines = client.set_engine(config.engine)
+    engines = engines if isinstance(engines, tuple) else (engines,)
+    if len(set(engines)) > 1:
+        logger.warning("Clients resolved to different render engines: %s.", ", ".join(engines))
+
+    if "EEVEE" in engines:
+        if raw_ids:
+            raise RuntimeError("EEVEE does not support segmentation or material maps; use Cycles.")
+        if raw_include_all:
+            logger.warning("EEVEE does not support segmentation or material maps; skipping them.")
+            config.include_segmentations = False
+            config.include_materials = False
+
+    _log_config(config, "Resolved configuration")
+    client.cycles_settings(**asdict(config.cycles), use_cpu=True)
+    client.eevee_settings(**asdict(config.eevee))
 
     if config.include_composites:
         client.include_composites(**asdict(config.composites))

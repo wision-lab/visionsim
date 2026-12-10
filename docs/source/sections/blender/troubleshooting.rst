@@ -51,14 +51,14 @@ GPU or Optix Is Unsupported
 **Symptom.** A Cycles render fails while setting up its device, on hardware that
 has no Optix support.
 
-**Cause.** ``RenderConfig.device_type`` defaults to ``optix``, which only recent
+**Cause.** ``RenderConfig.cycles.device_type`` defaults to ``optix``, which only recent
 Nvidia GPUs expose.
 
 **Fix.** Select another backend, for example CUDA:
 
 .. code-block:: bash
 
-    visionsim blender.render-animation scene.blend output/ --config.device-type=cuda
+    visionsim blender.render-animation scene.blend output/ --config.cycles.device-type=cuda
 
 The note in :doc:`quick-start <../../quick-start>` lists ``cuda`` for older GPUs;
 ``cpu`` and ``metal`` are also accepted.

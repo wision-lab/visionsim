@@ -20,7 +20,7 @@ import rpyc.utils.server  # type: ignore
 from _typeshed import Incomplete
 from typing_extensions import Self
 
-from visionsim.types import COLOR_MODES, EXR_CODECS, FILE, FILE_FORMATS, UpdateFn
+from visionsim.types import COLOR_MODES, EXR_CODECS, FILE, FILE_FORMATS, RENDER_ENGINES, UpdateFn
 
 handlers: Iterable[logging.Handler] | None
 server_log: logging.Logger
@@ -1002,6 +1002,10 @@ class BlenderService(rpyc.Service):
         """
 
     @staticmethod
+    def _is_software_renderer(renderer: str) -> bool:
+        """Return whether a Blender GPU renderer string is a software rasterizer."""
+
+    @staticmethod
     def _select_devices(devices: Iterable[Any], device_type: str, use_cpu: bool) -> list[Any]:
         """Pick the devices of the requested type, plus the CPU when ``use_cpu`` is set.
 
@@ -1012,6 +1016,39 @@ class BlenderService(rpyc.Service):
 
         Returns:
             list[Any]: Devices to activate.
+        """
+
+    @require_initialized_service
+    def exposed_set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @require_initialized_service
+    def exposed_eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
+
+        Raises:
+            ValueError: raised when samples is not positive.
         """
 
     @require_initialized_service
@@ -1181,6 +1218,44 @@ class BlenderService(rpyc.Service):
             start (int | None, optional): frame start, inclusive. Defaults to None.
             stop (int | None, optional): frame stop, exclusive. Defaults to None.
             step (int | None, optional): frame interval. Defaults to None.
+        """
+
+    def _frame_indices(self, frame: int) -> tuple[str, str]:
+        """Return the subfolder and filename stem for a frame."""
+
+    def _warn_if_no_outputs(self) -> None: ...
+    def _frame_output_paths(self, frame: int) -> dict[str, Path]:
+        """Return the expected output path for every registered output at ``frame``."""
+
+    def _set_output_locations(self, frame: int, *, staging_root: Path | None = None) -> None:
+        """Point outputs at ``frame``.
+
+        ``staging_root`` redirects writes into a per-frame staging directory. In that
+        mode ``slot.name`` is deliberately left unchanged: Blender versions differ in
+        how they expand it, and the staged file is renamed to the canonical path later.
+        Only its extension is used when computing that final path.
+
+        Final paths are computed separately by :meth:`_frame_output_paths`.
+        """
+
+    def _save_frame_metadata(self, frame: int) -> None: ...
+    @contextmanager
+    def _temporary_scene_range(self, start: int, end: int, step: int) -> Iterator[None]:
+        """Temporarily set the scene frame range."""
+
+    @contextmanager
+    def _preserve_render_filepath(self) -> Iterator[None]:
+        """Restore the scene render filepath after a batch changes it."""
+
+    def _render_batch(
+        self, frame_start: int, frame_end: int, frame_step: int, update_fn: UpdateFn | None = None
+    ) -> None:
+        """Render one contiguous run through Blender's animation loop.
+
+        Outputs go to per-frame staging directories because Blender versions differ in
+        how they expand file-output filenames. Each frame is renamed to the canonical
+        dataset path in ``render_post``; the next frame's directory is staged there too.
+        Without a composites output, the main render result is also staged and discarded.
         """
 
     @require_initialized_service
@@ -2000,6 +2075,39 @@ class BlenderClient:
 
         Args:
             enable (bool): If true, enable animations.
+        """
+
+    @type_check_only
+    def set_engine(self, engine: RENDER_ENGINES | None = None) -> str:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @type_check_only
+    def eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
+
+        Raises:
+            ValueError: raised when samples is not positive.
         """
 
     @type_check_only
@@ -3048,6 +3156,39 @@ class BlenderClients(tuple):
 
         Args:
             enable (bool): If true, enable animations.
+        """
+
+    @type_check_only
+    def set_engine(self, engine: RENDER_ENGINES | None = None) -> tuple[str,]:
+        """Select the scene render engine.
+
+        Args:
+            engine (RENDER_ENGINES | None, optional): Engine to select. None keeps the blend
+                file's engine. Defaults to None.
+
+        Raises:
+            RuntimeError: raised when EEVEE Next is requested on Blender < 4.2.
+
+        Returns:
+            str: Engine family, ``"CYCLES"`` or ``"EEVEE"``, or the current identifier for
+                an unknown engine.
+        """
+
+    @type_check_only
+    def eevee_settings(
+        self, samples: int = 64, use_raytracing: bool = False, use_shadows: bool = True, use_taa: bool = False
+    ) -> None:
+        """Apply EEVEE settings.
+
+        Args:
+            samples (int, optional): TAA render samples. Defaults to 64.
+            use_raytracing (bool, optional): Enable screen-space ray tracing. Defaults to False.
+            use_shadows (bool, optional): Enable shadows. Defaults to True.
+            use_taa (bool, optional): Reuse previous frames during TAA.
+                Output can depend on frame order and job partitioning. Defaults to False.
+
+        Raises:
+            ValueError: raised when samples is not positive.
         """
 
     @type_check_only

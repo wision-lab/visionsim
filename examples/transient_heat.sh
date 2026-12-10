@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Commands for the rolling-ball demonstration.
 visionsim blender.render-animation assets/blender/rollingball.blend cache/rolling-ball/renders \
-  --config.include-thermal --config.max-samples 32 \
-  --config.adaptive-threshold 0.03 --config.use-motion-blur False \
+  --config.include-thermal --config.cycles.max-samples 32 \
+  --config.cycles.adaptive-threshold 0.03 --config.use-motion-blur False \
   --config.thermal.mode TRANSIENT --config.thermal.device cpu \
   --config.thermal.render-domain VERTEX \
   --config.thermal.substeps-per-frame 2 --config.thermal.laplacian-update-every-steps 2 \

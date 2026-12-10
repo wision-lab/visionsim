@@ -6,6 +6,7 @@ Rendering & Simulation
 
    stereo
    hdr
+   eevee
    light-passes
    varying-focal-lengths
    fisheye

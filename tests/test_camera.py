@@ -477,6 +477,7 @@ def test_perspective_depth_to_range_rejects_invalid_input(depth, fl_x, fl_y, mes
     with pytest.raises(ValueError, match=message):
         perspective_depth_to_range(depth, fl_x=fl_x, fl_y=fl_y, cx=0.0, cy=0.0)
 
+
 def test_perspective_depth_to_points():
     depth = np.full((4, 6), 2.0)
     points = perspective_depth_to_points(depth, fl_x=2.0, fl_y=2.0, cx=3.0, cy=2.0)
