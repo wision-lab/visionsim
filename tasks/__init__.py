@@ -199,8 +199,6 @@ def build_docs(c, preview=False):
             "visionsim/emulate/dvs/v2e/emulator_utils.py",
             "visionsim/simulate/compat.py",
             "visionsim/simulate/nodes",
-            # The sphinx extension: documentation tooling, not part of the API.
-            "visionsim/sphinx_ext.py",
         ]
         # We have to do this for all the new changes in the docs to be reflected
         console.print(
