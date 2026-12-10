@@ -1,3 +1,4 @@
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -53,6 +54,10 @@ def test_set_engine_live(tmp_path, executable):
         cycles = CyclesConfig(device_type="cpu", max_samples=2, use_denoising=False)
         assert client.set_engine("CYCLES") == "CYCLES"
         client.cycles_settings(**asdict(cycles), use_cpu=True)
+        # Blender does not support headless EEVEE on headless Windows:
+        # https://docs.blender.org/manual/en/latest/render/eevee/limitations/limitations.html#headless-rendering
+        if sys.platform == "win32":
+            pytest.skip("Headless EEVEE rendering is not supported on Windows")
         try:
             assert client.set_engine("EEVEE") == "EEVEE"
         except RuntimeError as exc:
