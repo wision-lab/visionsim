@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
+from visionsim.camera import _fisheye_depth_to_points, _perspective_depth_to_points
+
 if TYPE_CHECKING:
     from visionsim.dataset import Metadata
 
@@ -258,8 +260,8 @@ def to_pointcloud(
 
     Args:
         colors: path to dataset to use for point colors, must contain RGB data that is assumed to be in uint8.
-        depths: path to dataset to use for depth-based 3D points. A pinhole camera model is used to project
-            depth values to 3D points.
+        depths: path to dataset to use for depth-based 3D points. The camera's ``camera_model`` selects
+            pinhole or fisheye projection.
         points: path to dataset to use for world-space 3D points. If set, this will be used
             instead of depth-based points.
         output: path to save PLY file to.
@@ -333,29 +335,39 @@ def to_pointcloud(
             colors_sampled = colors_data[mask]
 
             if ds_depths and ds_points is None:
-                # Project depth to world-space
-                depth = points_sampled[..., 0]
-                valid_mask = (depth > 0) & (depth < DEPTH_CUTOFF)
+                # Project depth to world-space.
+                depth = points_data[..., 0][mask].astype(np.float64)
+                clip_end = points_meta.get("clip_end")
+                depth_limit = min(DEPTH_CUTOFF, clip_end) if clip_end is not None else DEPTH_CUTOFF
+                valid_mask = (depth > 0) & (depth < depth_limit)
                 depth = depth[valid_mask]
                 colors_sampled = colors_sampled[valid_mask]
 
                 yy, xx = np.where(mask)
                 yy = yy[valid_mask]
                 xx = xx[valid_mask]
-
-                fl_x = points_meta["fl_x"]
-                fl_y = points_meta["fl_y"]
-                cx = points_meta["cx"]
-                cy = points_meta["cy"]
-
-                # Camera space points (Blender/OpenGL: +X right, +Y up, -Z forward)
-                # So depth is -Z. Y is inverted between image and camera space (up is positive)
-                z = -depth
-                x = -(xx - cx) * z / fl_x
-                y = (yy - cy) * z / fl_y
+                intrinsics = {
+                    "fl_x": float(points_meta["fl_x"]),
+                    "fl_y": float(points_meta["fl_y"]),
+                    "cx": float(points_meta["cx"]),
+                    "cy": float(points_meta["cy"]),
+                }
+                if points_meta.get("camera_model") == "OPENCV_FISHEYE":
+                    points_cam = _fisheye_depth_to_points(
+                        depth,
+                        xx,
+                        yy,
+                        **intrinsics,
+                        k1=float(points_meta.get("k1") or 0.0),
+                        k2=float(points_meta.get("k2") or 0.0),
+                        k3=float(points_meta.get("k3") or 0.0),
+                        k4=float(points_meta.get("k4") or 0.0),
+                    )
+                else:
+                    points_cam = _perspective_depth_to_points(depth, xx, yy, **intrinsics)
 
                 c2w = np.array(points_meta["transform_matrix"])
-                points_cam = np.stack([x, y, z, np.ones_like(x)], axis=-1)
+                points_cam = np.concatenate([points_cam, np.ones_like(points_cam[..., :1])], axis=-1)
                 points_world = (c2w @ points_cam.T).T
                 points_world = points_world[:, :3] / points_world[:, -1:]
             else:

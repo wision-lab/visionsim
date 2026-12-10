@@ -8,6 +8,7 @@ Rendering & Simulation
    hdr
    light-passes
    varying-focal-lengths
+   fisheye
    playblast
    extending
    thermal-assignments

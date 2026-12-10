@@ -361,6 +361,8 @@ class RenderConfig(ConfigIO):
     """Allow any animations to play out, if false, scene will be static"""
     use_motion_blur: bool | None = None
     """Enable realistic motion blur. cannot be used if also rendering optical flow"""
+    film_transparent: bool | None = None
+    """Enable or disable transparent film. Defaults to the value saved in the blend-file"""
     addons: list[str] | None = None
     """List of extra addons to enable"""
     jobs: int = 1

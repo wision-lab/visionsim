@@ -17,6 +17,14 @@ Subpackages
 Submodules
 ----------
 
+visionsim.camera module
+-----------------------
+
+.. automodule:: visionsim.camera
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 visionsim.types module
 ----------------------
 
