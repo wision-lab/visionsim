@@ -41,32 +41,42 @@ if TYPE_CHECKING:
 
 
 # These are blender specific modules which aren't easily installed but
-# are loaded in when this script is ran from blender.
-try:
-    import addon_utils  # type: ignore
-    import bpy  # type: ignore
-    import mathutils  # type: ignore
-    from bpy_extras import anim_utils  # type: ignore
-except ImportError:
+# are loaded in when this script is ran from blender. Only load them when bpy is
+# already imported: the host must never trigger the import, even when bpy is installed.
+if "bpy" in sys.modules:
+    try:
+        # bpy first: it puts Blender's bundled modules (addon_utils, mathutils,
+        # bpy_extras) on sys.path.
+        import bpy  # type: ignore  # noqa: I001
+        import addon_utils  # type: ignore
+        import mathutils  # type: ignore
+        from bpy_extras import anim_utils  # type: ignore
+    except ImportError:
+        addon_utils = None
+        bpy = None
+        mathutils = None
+        anim_utils = None
+else:
     addon_utils = None
     bpy = None
     mathutils = None
+    anim_utils = None
 
 # These are also only needed when ran from blender, but they are separated
 # out as we use `bpy is None` as a quick check to see if within blender and
 # these might fail independently.
-try:
-    from visionsim.simulate.compat import file_output_node, pass_socket, resolve_engine
-    from visionsim.simulate.nodes import (  # type: ignore
-        colorize_indices_node_group,
-        flow_preview_node_group,
-        normal_preview_node_group,
-        point_preview_node_group,
-        vec2rgba_node_group,
-    )
-except ImportError:
-    if bpy is not None:
-        raise RuntimeError("Blender dependencies are missing, please run the post install script.")
+if bpy is not None:
+    try:
+        from visionsim.simulate.compat import file_output_node, pass_socket, resolve_engine
+        from visionsim.simulate.nodes import (  # type: ignore
+            colorize_indices_node_group,
+            flow_preview_node_group,
+            normal_preview_node_group,
+            point_preview_node_group,
+            vec2rgba_node_group,
+        )
+    except ImportError as e:
+        raise RuntimeError("Blender dependencies are missing, please run the post install script.") from e
 
 # Nice to haves, but not always required
 try:
