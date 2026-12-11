@@ -78,14 +78,6 @@ if bpy is not None:
     except ImportError as e:
         raise RuntimeError("Blender dependencies are missing, please run the post install script.") from e
 
-# Nice to haves, but not always required
-try:
-    from rich.logging import RichHandler
-
-    handlers: Iterable[logging.Handler] | None = [RichHandler(level="NOTSET")]
-except ImportError:
-    handlers = None
-
 import numpy as np
 import rpyc  # type: ignore
 import rpyc.utils.registry  # type: ignore
@@ -97,36 +89,18 @@ from visionsim.camera import (
     _fit_opencv_fisheye_from_mapping,
     perspective_intrinsics,
 )
+from visionsim.simulate.common import (
+    COLOR_MODE_CHANNELS,
+    EXPOSED_PREFIX,
+    FORMATS,
+    INDEX_PADDING,
+    ITEMS_PER_SUBFOLDER,
+    server_log,
+)
 from visionsim.simulate.schema import _MODELS, _Camera, _Data, _Frame, _sqlite_database
 
-# Enable server-side logging
-logging.basicConfig(level=logging.WARNING, format="%(message)s", datefmt="[%X]", handlers=handlers)
-server_log: logging.Logger = logging.getLogger(__name__)
-server_log.setLevel(logging.INFO)
-
-EXPOSED_PREFIX: str = "exposed_"
 REGISTRY: tuple[Process, rpyc.utils.registry.UDPRegistryClient] | None = None
 _REGISTRY_REUSE_LOGGED: bool = False
-ITEMS_PER_SUBFOLDER: int = 1000
-INDEX_PADDING: int = np.ceil(np.log10(ITEMS_PER_SUBFOLDER)).astype(int)
-
-
-# Taken from blender/scripts/addons_core/node_wrangler/operators/save_viewer_image.py
-FORMATS: dict[str, str] = {
-    "BMP": ".bmp",
-    "IRIS": ".rgb",
-    "PNG": ".png",
-    "JPEG": ".jpeg",
-    "JPEG2000": ".jp2",
-    "TARGA": ".tga",
-    "CINEON": ".cin",
-    "DPX": ".dpx",
-    "OPEN_EXR": ".exr",
-    "HDR": ".hdr",
-    "TIFF": ".tif",
-    "WEBP": ".webp",
-}
-COLOR_MODE_CHANNELS = {"BW": 1, "RGB": 3, "RGBA": 4}
 
 
 def require_connected_client(

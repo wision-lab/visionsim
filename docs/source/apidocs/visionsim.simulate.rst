@@ -20,6 +20,14 @@ visionsim.simulate.blender module
    :show-inheritance:
    :undoc-members:
 
+visionsim.simulate.common module
+--------------------------------
+
+.. automodule:: visionsim.simulate.common
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 visionsim.simulate.config module
 --------------------------------
 
