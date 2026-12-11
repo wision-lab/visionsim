@@ -44,6 +44,10 @@ Changed
 - Panorama cameras require Cycles, or EEVEE on Blender 5.3+. Playblast rejects panoramas.
 - ``initialize`` no longer overrides ``film_transparent``; the value saved in the blend-file is
   kept unless ``--config.film-transparent`` is given.
+- ``BlenderService`` moved from ``visionsim.simulate.blender`` to ``visionsim.simulate.service``.
+  Update imports to the new module. Explicit ``--service visionsim.simulate.blender:BlenderService``
+  values must use ``visionsim.simulate.service:BlenderService``; the default already does.
+  ``visionsim.simulate.blender`` also no longer re-exports ``bpy``; import it directly.
 
 Fixed
 ^^^^^

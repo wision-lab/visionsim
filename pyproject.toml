@@ -80,10 +80,11 @@ exclude = ["visionsim/interpolate/rife/*"]
 exclude = ["visionsim/interpolate/rife/*"]
 follow_imports = "skip"
 
-# Tree Clipper, the node editor's extensions and blender's own mathutils only exist
-# inside Blender's own Python, which the figure services run in.
+# Blender-only modules (bpy, mathutils, tree_clipper, bl_ext) and untyped third-party
+# modules (rpyc, multiprocess, yaml) are absent or untyped in the docs/test environment,
+# but the generated stubs and the in-Blender service reference them.
 [[tool.mypy.overrides]]
-module = ["tree_clipper", "tree_clipper.*", "bl_ext.*", "mathutils", "yaml"]
+module = ["bpy", "rpyc", "rpyc.*", "multiprocess", "multiprocess.*", "tree_clipper", "tree_clipper.*", "bl_ext.*", "mathutils", "yaml"]
 ignore_missing_imports = true
 
 [dependency-groups]

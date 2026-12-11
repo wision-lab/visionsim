@@ -15,9 +15,13 @@ import sys
 import tempfile
 import webbrowser
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from invoke import Collection, Exit, Task, task
 from rich.console import Console
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 console = Console()
 ROOT_DIR = Path(__file__).parent.parent.resolve()
@@ -161,7 +165,11 @@ def test_stubs(c):
     Catches drift between ``visionsim/simulate/blender.pyi`` and the attributes
     the process actually exposes; regenerate with ``generate-stubs`` when it fails.
     """
-    _run(c, "stubtest visionsim.simulate.blender --concise --ignore-disjoint-bases")
+    _run(
+        c,
+        "stubtest visionsim.simulate.blender --concise --ignore-disjoint-bases --mypy-config-file pyproject.toml",
+        env={"PYTHONPATH": os.pathsep.join(filter(None, (str(ROOT_DIR), os.environ.get("PYTHONPATH"))))},
+    )
 
 
 @task
@@ -274,12 +282,13 @@ def generate_stubs(c):
     formats the result. The stubs give autocomplete for attributes that only exist
     inside a running blender process; ``test-stubs`` checks them against it.
     """
-    source_path = "visionsim/simulate/blender.py"
+    source_paths = ["visionsim/simulate/blender.py", "visionsim/simulate/service.py"]
     stub_path = "visionsim/simulate/blender.pyi"
-    _run(c, f"stubgen {source_path} --include-docstrings --include-private -o .")
+    stub_paths = ["visionsim/simulate/blender.pyi", "visionsim/simulate/service.pyi"]
+    _run(c, f"stubgen {' '.join(source_paths)} --include-docstrings --include-private -o .")
 
     class FixStub(ast.NodeTransformer):
-        def __init__(self, path, ignores_from: str | None = None):
+        def __init__(self, path, ignores_from: str | None = None, extra_classes_from: Iterable[str] = ()):
             if ignores_from:
                 with open(ignores_from) as f:
                     root = ast.parse(f.read(), ignores_from, type_comments=True)
@@ -298,6 +307,15 @@ def generate_stubs(c):
                 self.type_ignored_mods = set()
             self.type_ignores: set[int] = set()
             self.classes: dict[str, ast.ClassDef] = {}
+            self.extra_imports: list[ast.Import | ast.ImportFrom] = []
+
+            for extra_path in extra_classes_from:
+                with open(extra_path) as f:
+                    extra_root = ast.parse(f.read(), extra_path, type_comments=True)
+                self.classes.update({node.name: node for node in extra_root.body if isinstance(node, ast.ClassDef)})
+                self.extra_imports += [
+                    node for node in extra_root.body if isinstance(node, (ast.Import, ast.ImportFrom))
+                ]
 
             with open(path) as f:
                 self.root = ast.parse(code := f.read(), path, type_comments=True)
@@ -357,20 +375,26 @@ def generate_stubs(c):
 
         def transform(self):
             tree = self.visit(self.root)
+            for node in self.extra_imports:
+                # Re-exports would be checked by stubtest even though only annotations use them.
+                for name in node.names:
+                    if name.asname and name.asname == name.name:
+                        name.asname = None
+            tree.body[0:0] = self.extra_imports
             code = ast.unparse(tree).splitlines()
 
             for ignore in self.type_ignores:
                 code[ignore] += "  #type: ignore"
             return "\n".join(code)
 
-    code = FixStub(stub_path, ignores_from=source_path).transform()
+    code = FixStub(stub_path, ignores_from=source_paths[0], extra_classes_from=stub_paths[1:]).transform()
 
     with open(stub_path, "w") as f:
         f.write(code)
 
-    _run(c, f"ruff check --select I --fix {stub_path}")
-    _run(c, f"ruff check --extend-select I --fix {stub_path}")
-    _run(c, f"ruff format {stub_path}")
+    _run(c, f"ruff check --select I --fix {' '.join(stub_paths)}")
+    _run(c, f"ruff check --extend-select I --fix {' '.join(stub_paths)}")
+    _run(c, f"ruff format {' '.join(stub_paths)}")
 
 
 @task

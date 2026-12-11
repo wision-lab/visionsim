@@ -10,7 +10,7 @@ from docstring_parser import parse_from_object
 from visionsim.cli import _cli_modules
 from visionsim.dataset import dataset, models
 from visionsim.interpolate import pose
-from visionsim.simulate import blender, config, install, job, schema
+from visionsim.simulate import blender, config, install, job, schema, service
 
 
 def get_public_members(obj, module=None):
@@ -33,18 +33,18 @@ def get_public_members(obj, module=None):
 @pytest.mark.parametrize(
     "func, conf",
     [
-        (blender.BlenderService.exposed_include_composites, config.CompositesConfig),
-        (blender.BlenderService.exposed_include_frames, config.FramesConfig),
-        (blender.BlenderService.exposed_include_depths, config.DepthsConfig),
-        (blender.BlenderService.exposed_include_normals, config.NormalsConfig),
-        (blender.BlenderService.exposed_include_flows, config.FlowsConfig),
-        (blender.BlenderService.exposed_include_segmentations, config.SegmentationsConfig),
-        (blender.BlenderService.exposed_include_materials, config.MaterialsConfig),
-        (blender.BlenderService.exposed_include_diffuse_pass, config.DiffusePassConfig),
-        (blender.BlenderService.exposed_include_specular_pass, config.SpecularPassConfig),
-        (blender.BlenderService.exposed_include_points, config.PointsConfig),
-        (blender.BlenderService.exposed_eevee_settings, config.EeveeConfig),
-        (blender.BlenderService.exposed_include_thermal, config.ThermalConfig),
+        (service.BlenderService.exposed_include_composites, config.CompositesConfig),
+        (service.BlenderService.exposed_include_frames, config.FramesConfig),
+        (service.BlenderService.exposed_include_depths, config.DepthsConfig),
+        (service.BlenderService.exposed_include_normals, config.NormalsConfig),
+        (service.BlenderService.exposed_include_flows, config.FlowsConfig),
+        (service.BlenderService.exposed_include_segmentations, config.SegmentationsConfig),
+        (service.BlenderService.exposed_include_materials, config.MaterialsConfig),
+        (service.BlenderService.exposed_include_diffuse_pass, config.DiffusePassConfig),
+        (service.BlenderService.exposed_include_specular_pass, config.SpecularPassConfig),
+        (service.BlenderService.exposed_include_points, config.PointsConfig),
+        (service.BlenderService.exposed_eevee_settings, config.EeveeConfig),
+        (service.BlenderService.exposed_include_thermal, config.ThermalConfig),
     ],
 )
 def test_output_configs(func, conf):
@@ -59,7 +59,7 @@ def test_output_configs(func, conf):
     "obj",
     [
         pytest.param(m, id=f"{mod.__name__}.{m.__qualname__}")
-        for mod in _cli_modules + [blender, install, job, schema, dataset, models, pose]
+        for mod in _cli_modules + [blender, service, install, job, schema, dataset, models, pose]
         for m in get_public_members(mod)
     ],
 )
