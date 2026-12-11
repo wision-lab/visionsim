@@ -1,7 +1,7 @@
 """Ground-truth compositor figures: ``docs/source/sections/blender/groundtruths.rst``.
 
 The page shows each kind of ground truth as an interactive graph of the compositor tree
-:class:`~visionsim.simulate.blender.BlenderService` sets up for it, exported from the
+:class:`~visionsim.simulate.service.BlenderService` sets up for it, exported from the
 quick-start scene the rest of the documentation renders its ground truth from. The tree a
 service builds is stacked, so run ``inv figures.arrange-node-trees`` after regenerating
 these.

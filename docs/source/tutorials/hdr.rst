@@ -38,7 +38,7 @@ The default ``DWAA`` codec for OpenEXR provides a good balance of compression an
 Using the Python API
 --------------------
 
-The :meth:`include_frames <visionsim.simulate.blender.BlenderService.exposed_include_frames>` method defaults to ``PNG`` with 8-bit color depth. Configure it for HDR output as follows:
+The :meth:`include_frames <visionsim.simulate.service.BlenderService.exposed_include_frames>` method defaults to ``PNG`` with 8-bit color depth. Configure it for HDR output as follows:
 
 .. code-block:: python
 

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from visionsim.simulate.blender import BlenderService
+from visionsim.simulate.service import BlenderService
 
 DEVICES = [SimpleNamespace(name="gpu", type="CUDA"), SimpleNamespace(name="cpu", type="CPU")]
 

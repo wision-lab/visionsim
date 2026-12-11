@@ -60,6 +60,14 @@ visionsim.simulate.schema module
    :show-inheritance:
    :undoc-members:
 
+visionsim.simulate.service module
+---------------------------------
+
+.. automodule:: visionsim.simulate.service
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 Module contents
 ---------------
 

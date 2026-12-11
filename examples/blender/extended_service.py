@@ -4,7 +4,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from visionsim.simulate.blender import BlenderServer, BlenderService
+from visionsim.simulate.blender import BlenderServer
+from visionsim.simulate.service import BlenderService
 
 
 class ExtendedService(BlenderService):

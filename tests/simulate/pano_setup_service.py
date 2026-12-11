@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from visionsim.simulate.blender import BlenderService
+from visionsim.simulate.service import BlenderService
 
 SERVICE_PATH = f"{Path(__file__).resolve()}:PanoSetupService"
 

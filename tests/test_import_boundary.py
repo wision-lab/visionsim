@@ -20,6 +20,7 @@ def test_host_imports_do_not_load_bpy(tmp_path):
         "import sys\n"
         "import visionsim.simulate\n"
         "import visionsim.simulate.blender\n"
+        "import visionsim.simulate.service\n"
         "import visionsim.dataset.models\n"
         "assert 'bpy' not in sys.modules, 'bpy was imported by the host'\n"
     )

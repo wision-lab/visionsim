@@ -1,6 +1,6 @@
 """Export and arrange the node trees the documentation shows, as Tree Clipper JSON.
 
-This is a :class:`~visionsim.simulate.blender.BlenderService` subclass, spawned by the figure
+This is a :class:`~visionsim.simulate.service.BlenderService` subclass, spawned by the figure
 tasks through :meth:`BlenderClient.spawn
 <visionsim.simulate.blender.BlenderClient.spawn>` with the
 ``tasks/figures/node_trees.py:NodeTreeService`` file target.
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import bpy  # type: ignore
 
-from visionsim.simulate.blender import BlenderService
+from visionsim.simulate.service import BlenderService
 
 NODE_ARRANGE = "bl_ext.user_default.node_arrange"
 

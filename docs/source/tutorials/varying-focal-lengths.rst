@@ -8,7 +8,7 @@ The focal length decides how much of the scene a camera sees and how strongly th
 Keyframing the Lens
 -------------------
 
-Camera poses can be keyframed through the API, using :meth:`position_camera <visionsim.simulate.blender.BlenderService.exposed_position_camera>` to set a pose and :meth:`set_camera_keyframe <visionsim.simulate.blender.BlenderService.exposed_set_camera_keyframe>` to key it; see :doc:`../sections/blender/keyframing` for the trajectory workflow. Only the pose can be set this way, so the focal length has to be keyframed in Blender itself.
+Camera poses can be keyframed through the API, using :meth:`position_camera <visionsim.simulate.service.BlenderService.exposed_position_camera>` to set a pose and :meth:`set_camera_keyframe <visionsim.simulate.service.BlenderService.exposed_set_camera_keyframe>` to key it; see :doc:`../sections/blender/keyframing` for the trajectory workflow. Only the pose can be set this way, so the focal length has to be keyframed in Blender itself.
 
 Keyframe the camera's ``lens`` (or ``angle``) there and Blender interpolates it per frame, exactly as it interpolates the trajectory, so both are evaluated together when a frame is rendered. Each rendered frame then records the focal length in effect at that frame, and the resulting metadata ends up with one camera instance per focal length, since every frame carries its own ``fl_x`` and ``fl_y``.
 

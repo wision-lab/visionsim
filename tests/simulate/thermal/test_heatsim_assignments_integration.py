@@ -8,9 +8,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.config import ThermalConfig
 from visionsim.simulate.heatsim import adapter, materials
+from visionsim.simulate.service import BlenderService
 
 _DEFAULTS = {
     "initial_temperature_K": 300.0,

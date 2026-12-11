@@ -221,7 +221,7 @@ def playblast_job(
 
     Unlike :func:`render_job`, this uses Blender's viewport/OpenGL renderer and produces no
     ground truth annotations. Only the color preview is written, either as a video file or a
-    PNG frame sequence (see :meth:`render_playblast <visionsim.simulate.blender.BlenderService.exposed_render_playblast>`).
+    PNG frame sequence (see :meth:`render_playblast <visionsim.simulate.service.BlenderService.exposed_render_playblast>`).
 
     Args:
         client (BlenderClient): The blender client which will be used for rendering. It should already

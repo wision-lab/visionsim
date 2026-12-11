@@ -27,7 +27,7 @@ Then, make sure the camera is not freed from its constraints/parents and keyfram
 Programmatically
 ^^^^^^^^^^^^^^^^
 
-Camera positioning can be achieved programmatically as well, mainly using the :func:`position_camera <visionsim.simulate.blender.BlenderService.exposed_position_camera>` and :func:`rotate_camera <visionsim.simulate.blender.BlenderService.exposed_rotate_camera>` methods of a connected render client. It is preferred to set and keyframe the camera position and render them all at once rather than than moving the camera and rendering an individual frames in lockstep.  Not only is it more efficient, but some ground truth annotations, notably optical flow require advance knowledge of where the next camera position will be in order to function properly. 
+Camera positioning can be achieved programmatically as well, mainly using the :func:`position_camera <visionsim.simulate.service.BlenderService.exposed_position_camera>` and :func:`rotate_camera <visionsim.simulate.service.BlenderService.exposed_rotate_camera>` methods of a connected render client. It is preferred to set and keyframe the camera position and render them all at once rather than than moving the camera and rendering an individual frames in lockstep.  Not only is it more efficient, but some ground truth annotations, notably optical flow require advance knowledge of where the next camera position will be in order to function properly.
 
 Here we keyframe the camera to rotate around the origin with a radius of 5, always look towards the center, and rotate around it's optical axis:  
 
@@ -49,7 +49,7 @@ Now, if we render this scene, it will result in the following animation:
    :width: 80%
 
 .. tip:: 
-    The camera might already be constrained to a path or object, which can result in the camera positioning not working as expected. In these cases it is helpful to :func:`unbind the camera <visionsim.simulate.blender.BlenderService.exposed_unbind_camera>` from any external constraints. 
+    The camera might already be constrained to a path or object, which can result in the camera positioning not working as expected. In these cases it is helpful to :func:`unbind the camera <visionsim.simulate.service.BlenderService.exposed_unbind_camera>` from any external constraints.
 
 |
 

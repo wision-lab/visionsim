@@ -111,7 +111,7 @@ frustum-and-trail marker next to the ground truth, and renders the room around t
 
 The script runs in the ordinary interpreter, because the integration needs scipy, and
 starts ``examples/blender/imu_preview_service.py`` in its own Blender process: a
-:class:`BlenderService <visionsim.simulate.blender.BlenderService>` subclass that draws
+:class:`BlenderService <visionsim.simulate.service.BlenderService>` subclass that draws
 the trajectories as geometry, renders the room once for the backdrop, then renders
 only the markers over a transparent film for the script to composite. Run it from a
 checkout with the quick-start dataset in the working directory:

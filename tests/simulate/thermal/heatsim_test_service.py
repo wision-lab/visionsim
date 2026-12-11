@@ -22,7 +22,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from visionsim.simulate.blender import BlenderService, bpy, np
+import numpy as np
+
+from visionsim.simulate.service import BlenderService, bpy
 
 # Absolute ``/path/to/service.py:ClassName`` target for ``BlenderClient.spawn(service=...)``:
 # importing this module by name would first execute every parent package's ``__init__``
@@ -1884,9 +1886,9 @@ class HeatsimTestService(BlenderService):
         """
         from dataclasses import asdict
 
-        from visionsim.simulate.blender import BlenderService
         from visionsim.simulate.config import ThermalConfig
         from visionsim.simulate.heatsim.names import ATLAS_COVERAGE_PROP, ATLAS_IMAGE_NAME
+        from visionsim.simulate.service import BlenderService
 
         self._register()
         bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -2665,9 +2667,9 @@ class HeatsimTestService(BlenderService):
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from visionsim.simulate import blender as blender_module
-        from visionsim.simulate.blender import BlenderService
+        from visionsim.simulate import service as service_module
         from visionsim.simulate.heatsim import thermal_shader as ts
+        from visionsim.simulate.service import BlenderService
 
         root = Path(root_path)
         cube = bpy.data.objects["Cube"]
@@ -2762,7 +2764,7 @@ class HeatsimTestService(BlenderService):
                 context=bpy.context,
                 ops=SimpleNamespace(render=SimpleNamespace(render=fail_render)),
             )
-            with patch.object(blender_module, "bpy", proxy):
+            with patch.object(service_module, "bpy", proxy):
                 try:
                     service.exposed_render_current_frame(allow_skips=False)
                 except RuntimeError as exc:

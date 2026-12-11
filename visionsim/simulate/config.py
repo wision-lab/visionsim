@@ -13,7 +13,7 @@ from visionsim.utils.config_file import ConfigIO
 @dataclass
 class CompositesConfig:
     """Same as :meth:`FramesConfig`, except with all defaults set to ``None`` such that they are inherited from the blendfile.
-    For more information see :meth:`include_composites <visionsim.simulate.blender.BlenderService.exposed_include_composites>`."""
+    For more information see :meth:`include_composites <visionsim.simulate.service.BlenderService.exposed_include_composites>`."""
 
     file_format: FILE_FORMATS | None = None
     """File format used to save composited frames"""
@@ -28,7 +28,7 @@ class CompositesConfig:
 @dataclass
 class FramesConfig:
     """Same as :meth:`CompositesConfig`, except with sensible defaults.
-    For more information see :meth:`include_frames <visionsim.simulate.blender.BlenderService.exposed_include_frames>`."""
+    For more information see :meth:`include_frames <visionsim.simulate.service.BlenderService.exposed_include_frames>`."""
 
     file_format: FILE_FORMATS = "PNG"
     """File format used to save ground truth frames"""
@@ -42,7 +42,7 @@ class FramesConfig:
 
 @dataclass
 class DepthsConfig:
-    """For more information see :meth:`include_depths <visionsim.simulate.blender.BlenderService.exposed_include_depths>`."""
+    """For more information see :meth:`include_depths <visionsim.simulate.service.BlenderService.exposed_include_depths>`."""
 
     preview: bool = True
     """Also save colorized depth maps as PNGs"""
@@ -56,7 +56,7 @@ class DepthsConfig:
 
 @dataclass
 class NormalsConfig:
-    """For more information see :meth:`include_normals <visionsim.simulate.blender.BlenderService.exposed_include_normals>`."""
+    """For more information see :meth:`include_normals <visionsim.simulate.service.BlenderService.exposed_include_normals>`."""
 
     preview: bool = True
     """Also save colorized normal maps as PNGs"""
@@ -68,7 +68,7 @@ class NormalsConfig:
 
 @dataclass
 class FlowsConfig:
-    """For more information see :meth:`include_flows <visionsim.simulate.blender.BlenderService.exposed_include_flows>`."""
+    """For more information see :meth:`include_flows <visionsim.simulate.service.BlenderService.exposed_include_flows>`."""
 
     preview: bool = True
     """Also save colorized flow maps as PNGs"""
@@ -82,7 +82,7 @@ class FlowsConfig:
 
 @dataclass
 class SegmentationsConfig:
-    """For more information see :meth:`include_segmentations <visionsim.simulate.blender.BlenderService.exposed_include_segmentations>`."""
+    """For more information see :meth:`include_segmentations <visionsim.simulate.service.BlenderService.exposed_include_segmentations>`."""
 
     preview: bool = True
     """Also save colorized segmentation maps as PNGs"""
@@ -98,7 +98,7 @@ class SegmentationsConfig:
 
 @dataclass
 class MaterialsConfig:
-    """For more information see :meth:`include_materials <visionsim.simulate.blender.BlenderService.exposed_include_materials>`."""
+    """For more information see :meth:`include_materials <visionsim.simulate.service.BlenderService.exposed_include_materials>`."""
 
     preview: bool = True
     """Also save colorized material passes as PNGs"""
@@ -114,7 +114,7 @@ class MaterialsConfig:
 
 @dataclass
 class DiffusePassConfig:
-    """For more information see :meth:`include_diffuse_pass <visionsim.simulate.blender.BlenderService.exposed_include_diffuse_pass>`."""
+    """For more information see :meth:`include_diffuse_pass <visionsim.simulate.service.BlenderService.exposed_include_diffuse_pass>`."""
 
     file_format: FILE_FORMATS = "OPEN_EXR"
     """File format used to save diffuse passes"""
@@ -130,7 +130,7 @@ class DiffusePassConfig:
 
 @dataclass
 class SpecularPassConfig:
-    """For more information see :meth:`include_specular_pass <visionsim.simulate.blender.BlenderService.exposed_include_specular_pass>`."""
+    """For more information see :meth:`include_specular_pass <visionsim.simulate.service.BlenderService.exposed_include_specular_pass>`."""
 
     file_format: FILE_FORMATS = "OPEN_EXR"
     """File format used to save specular passes"""
@@ -146,7 +146,7 @@ class SpecularPassConfig:
 
 @dataclass
 class PointsConfig:
-    """For more information see :meth:`include_points <visionsim.simulate.blender.BlenderService.exposed_include_points>`."""
+    """For more information see :meth:`include_points <visionsim.simulate.service.BlenderService.exposed_include_points>`."""
 
     preview: bool = True
     """Also save colorized point maps as PNGs"""
@@ -158,7 +158,7 @@ class PointsConfig:
 
 @dataclass
 class CyclesConfig:
-    """For more information see :meth:`cycles_settings <visionsim.simulate.blender.BlenderService.exposed_cycles_settings>`."""
+    """For more information see :meth:`cycles_settings <visionsim.simulate.service.BlenderService.exposed_cycles_settings>`."""
 
     device_type: Literal["cpu", "cuda", "optix", "metal"] = "optix"
     """Name of device to use, one of "cpu", "cuda", "optix", "metal", etc"""
@@ -177,7 +177,7 @@ class CyclesConfig:
 
 @dataclass
 class EeveeConfig:
-    """For more information see :meth:`eevee_settings <visionsim.simulate.blender.BlenderService.exposed_eevee_settings>`."""
+    """For more information see :meth:`eevee_settings <visionsim.simulate.service.BlenderService.exposed_eevee_settings>`."""
 
     samples: int = 64
     """TAA render samples per frame."""

@@ -17,8 +17,8 @@ import numpy as np
 import torch
 from mathutils import Vector
 
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.heatsim import adapter, cache, irradiance, register
+from visionsim.simulate.service import BlenderService
 
 
 def material(obj, temperature=295.0, pinned=False):
