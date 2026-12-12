@@ -218,7 +218,7 @@ def events(
         task = progress.add_task("Writing DVS data...", total=len(dataset))
         viz = None
 
-        for idx, (frame, _) in enumerate(dataset):  # type: ignore
+        for idx, (frame, _) in enumerate(dataset):
             luma = to_grayscale(frame)
             if blur_sigma > 0:
                 luma = gaussian_filter(luma, sigma=blur_sigma)

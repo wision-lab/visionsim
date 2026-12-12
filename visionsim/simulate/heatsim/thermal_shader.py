@@ -26,9 +26,9 @@ from visionsim.simulate.heatsim.materials import SceneAssignment
 from visionsim.simulate.heatsim.names import ATLAS_COVERAGE_PROP, ATLAS_IMAGE_NAME, ATLAS_UV_LAYER_NAME
 
 try:
-    import bpy  # type: ignore
+    import bpy
 except ImportError:
-    bpy = None  # type: ignore
+    bpy = None
 
 _log = logging.getLogger("rich")
 
@@ -809,7 +809,7 @@ def restore_scene(scene: Any, state: dict) -> None:
             scene.world = w
     elif _KEY_WORLD in state:
         # World was None before enter_thermal_scene.
-        scene.world = None  # type: ignore[assignment]
+        scene.world = None
 
 
 def stamp_default_temperatures(scene: Any, *, default_K: float) -> None:

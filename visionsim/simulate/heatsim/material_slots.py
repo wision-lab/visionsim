@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import bpy  # type: ignore[import-not-found]
+import bpy
 
 
 @dataclass

@@ -1888,7 +1888,6 @@ class HeatsimTestService(BlenderService):
 
         from visionsim.simulate.config import ThermalConfig
         from visionsim.simulate.heatsim.names import ATLAS_COVERAGE_PROP, ATLAS_IMAGE_NAME
-        from visionsim.simulate.service import BlenderService
 
         self._register()
         bpy.ops.wm.save_as_mainfile(filepath=blend_path)
@@ -2669,7 +2668,6 @@ class HeatsimTestService(BlenderService):
 
         from visionsim.simulate import service as service_module
         from visionsim.simulate.heatsim import thermal_shader as ts
-        from visionsim.simulate.service import BlenderService
 
         root = Path(root_path)
         cube = bpy.data.objects["Cube"]

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
 
-import bpy  # type: ignore[import-not-found]
+import bpy
 import numpy as np
 
 from . import cache

@@ -169,7 +169,7 @@ def transient_scene_digest(scene: Any, initial: Any) -> str:
     Ignore generated thermal UVs/AOV branches, which are outputs of preparation,
     while retaining authored geometry, shading, motion, and external image data.
     """
-    import bpy  # type: ignore[import-not-found]
+    import bpy
 
     from visionsim.simulate.heatsim.names import ATLAS_UV_LAYER_NAME, BAKE_UV_LAYER_NAME
 

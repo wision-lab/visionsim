@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
-import bpy  # type: ignore
+import bpy
 import numpy as np
 import numpy.typing as npt
 

@@ -10,7 +10,7 @@ if __name__ == "__main__":
     # Imported here, not at module scope: importing this module from the host must not
     # pull bpy into the host process.
     try:
-        import bpy  # type: ignore
+        import bpy
     except ImportError:
         bpy = None
 

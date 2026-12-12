@@ -25,7 +25,7 @@ import importlib.util
 import random
 from pathlib import Path
 
-import bpy  # type: ignore
+import bpy
 
 from visionsim.simulate.service import BlenderService
 

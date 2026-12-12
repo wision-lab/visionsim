@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import bpy  # type: ignore
+import bpy
 
 from visionsim.types import RENDER_ENGINES
 

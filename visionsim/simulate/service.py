@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import rpyc  # type: ignore
+import rpyc
 
 from visionsim.camera import (
     _fisheye_sensor_dimensions,
@@ -48,9 +48,9 @@ if "bpy" in sys.modules:
     try:
         # bpy first: it puts Blender's bundled modules (addon_utils, mathutils,
         # bpy_extras) on sys.path.
-        import bpy  # type: ignore  # noqa: I001
+        import bpy  # noqa: I001
         import addon_utils  # type: ignore
-        import mathutils  # type: ignore
+        import mathutils
         from bpy_extras import anim_utils  # type: ignore
     except ImportError:
         addon_utils = None
@@ -69,7 +69,7 @@ else:
 if bpy is not None:
     try:
         from visionsim.simulate.compat import file_output_node, pass_socket, resolve_engine
-        from visionsim.simulate.nodes import (  # type: ignore
+        from visionsim.simulate.nodes import (
             colorize_indices_node_group,
             flow_preview_node_group,
             normal_preview_node_group,
@@ -584,7 +584,7 @@ class BlenderService(rpyc.Service):
         Returns:
             tuple[int, int, int]: Frame start, end, and step of animation.
         """
-        return (self.scene.frame_start, self.scene.frame_end, self.scene.frame_step)  # type: ignore
+        return (self.scene.frame_start, self.scene.frame_end, self.scene.frame_step)
 
     @require_initialized_service
     def exposed_include_composites(

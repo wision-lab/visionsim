@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-import bpy  # type: ignore
+import bpy
 
 from .common import MAPRANGE_NODE, new_socket, set_clamp
 

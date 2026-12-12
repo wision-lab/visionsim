@@ -13,7 +13,7 @@ try:
     #   the bare-install in blender's runtime
     import tyro
 except ImportError:
-    tyro = None  # type: ignore
+    tyro = None
 
 
 _SIZE_SYMBOLS = ("B", "K", "M", "G", "T", "P", "E", "Z", "Y")
