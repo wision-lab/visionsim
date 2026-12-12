@@ -15,13 +15,9 @@ import sys
 import tempfile
 import webbrowser
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from invoke import Collection, Exit, Task, task
 from rich.console import Console
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
 
 console = Console()
 ROOT_DIR = Path(__file__).parent.parent.resolve()
@@ -160,10 +156,10 @@ def test(c, executable=None, paths=None, slow=False):
 
 @task
 def test_stubs(c):
-    """Check the generated blender type stubs against the real module with stubtest.
+    """Check ``visionsim/simulate/blender.pyi`` against the real module with stubtest.
 
-    Catches drift between ``visionsim/simulate/blender.pyi`` and the attributes
-    the process actually exposes; regenerate with ``generate-stubs`` when it fails.
+    Catches drift between the generated stub and the attributes the process actually
+    exposes; regenerate with ``generate-stubs`` when it fails.
     """
     _run(
         c,
@@ -273,73 +269,32 @@ def build_docs(c, preview=False):
         webbrowser.open(DOCS_INDEX.as_uri())
 
 
-@task
-def generate_stubs(c):
-    """Regenerate ``visionsim/simulate/blender.pyi`` from the blender module.
-
-    Writes a stub with stubgen, rewrites it so ``BlenderClient`` methods mirror the
-    ``exposed_*`` methods on ``BlenderService`` (with per-client return types), and
-    formats the result. The stubs give autocomplete for attributes that only exist
-    inside a running blender process; ``test-stubs`` checks them against it.
-    """
-    source_paths = ["visionsim/simulate/blender.py", "visionsim/simulate/service.py"]
-    stub_path = "visionsim/simulate/blender.pyi"
-    stub_paths = ["visionsim/simulate/blender.pyi", "visionsim/simulate/service.pyi"]
-    _run(c, f"stubgen {' '.join(source_paths)} --include-docstrings --include-private -o .")
+def _generate_stubs(c, output: Path) -> Path:
+    source_path = "visionsim/simulate/blender.py"
+    service_path = "visionsim/simulate/service.py"
+    stub_path = output / "visionsim/simulate/blender.pyi"
+    _run(c, f"stubgen {source_path} --include-docstrings --include-private --export-less -o {output}")
 
     class FixStub(ast.NodeTransformer):
-        def __init__(self, path, ignores_from: str | None = None, extra_classes_from: Iterable[str] = ()):
-            if ignores_from:
-                with open(ignores_from) as f:
-                    root = ast.parse(f.read(), ignores_from, type_comments=True)
-
-                self.type_ignored_mods = {
-                    n.name.split(".")[0]
-                    for node in ast.walk(root)
-                    if isinstance(node, (ast.Import, ast.ImportFrom))
-                    for n in node.names
-                    if any(
-                        ignore.lineno in range(node.lineno, (node.end_lineno or node.lineno) + 1)
-                        for ignore in root.type_ignores
-                    )
-                }
-            else:
-                self.type_ignored_mods = set()
-            self.type_ignores: set[int] = set()
+        def __init__(self, path, service_source: str):
             self.classes: dict[str, ast.ClassDef] = {}
             self.extra_imports: list[ast.Import | ast.ImportFrom] = []
 
-            for extra_path in extra_classes_from:
-                with open(extra_path) as f:
-                    extra_root = ast.parse(f.read(), extra_path, type_comments=True)
-                self.classes.update({node.name: node for node in extra_root.body if isinstance(node, ast.ClassDef)})
-                self.extra_imports += [
-                    node for node in extra_root.body if isinstance(node, (ast.Import, ast.ImportFrom))
-                ]
+            with open(service_source) as f:
+                service_root = ast.parse(f.read(), service_source, type_comments=True)
+            self.classes.update({node.name: node for node in service_root.body if isinstance(node, ast.ClassDef)})
+            self.extra_imports += [
+                node
+                for node in ast.walk(service_root)
+                if isinstance(node, (ast.Import, ast.ImportFrom))
+                and not (isinstance(node, ast.ImportFrom) and node.module == "__future__")
+            ]
 
             with open(path) as f:
-                self.root = ast.parse(code := f.read(), path, type_comments=True)
-                self.code = code
+                self.root = ast.parse(f.read(), path, type_comments=True)
             type_check_only = ast.ImportFrom(module="typing", names=[ast.alias(name="type_check_only")], level=0)
             self.root.body.insert(0, type_check_only)
-            ast.increment_lineno(self.root)
             super().__init__()
-
-        def visit_Import(self, node):
-            self.generic_visit(node)
-
-            if any(ignored in n.name for ignored in self.type_ignored_mods for n in node.names):
-                self.type_ignores.add(node.lineno - 1)
-
-            # Remove redundant (from Y) import X as X
-            # Convert to (from Y) import X
-            for name in node.names:
-                if name.asname and name.asname == name.name:
-                    name.asname = None
-            return node
-
-        def visit_ImportFrom(self, node):
-            return self.visit_Import(node)
 
         def visit_ClassDef(self, node):
             self.generic_visit(node)
@@ -354,6 +309,9 @@ def generate_stubs(c):
 
                         if name not in methods:
                             child = copy.deepcopy(child)
+                            # The source method has an implementation; the stub keeps only its docstring.
+                            docstring = child.body[:1] if ast.get_docstring(child) else []
+                            child.body = docstring + [ast.Expr(value=ast.Constant(value=Ellipsis))]
                             child.decorator_list = [ast.Name(id="type_check_only", ctx=ast.Load())]
                             child.name = name
 
@@ -375,26 +333,45 @@ def generate_stubs(c):
 
         def transform(self):
             tree = self.visit(self.root)
-            for node in self.extra_imports:
-                # Re-exports would be checked by stubtest even though only annotations use them.
-                for name in node.names:
-                    if name.asname and name.asname == name.name:
-                        name.asname = None
             tree.body[0:0] = self.extra_imports
-            code = ast.unparse(tree).splitlines()
+            return ast.unparse(tree)
 
-            for ignore in self.type_ignores:
-                code[ignore] += "  #type: ignore"
-            return "\n".join(code)
-
-    code = FixStub(stub_path, ignores_from=source_paths[0], extra_classes_from=stub_paths[1:]).transform()
-
+    code = FixStub(stub_path, service_path).transform()
     with open(stub_path, "w") as f:
         f.write(code)
 
-    _run(c, f"ruff check --select I --fix {' '.join(stub_paths)}")
-    _run(c, f"ruff check --extend-select I --fix {' '.join(stub_paths)}")
-    _run(c, f"ruff format {' '.join(stub_paths)}")
+    _run(c, f"ruff check --select I --fix {stub_path}")
+    _run(c, f"ruff check --extend-select I --fix {stub_path}")
+    _run(c, f"ruff format {stub_path}")
+    return stub_path
+
+
+@task
+def generate_stubs(c, check=False):
+    """Regenerate ``visionsim/simulate/blender.pyi`` from the blender module.
+
+    Writes a stub with stubgen, rewrites it so ``BlenderClient`` methods mirror the
+    ``exposed_*`` methods on ``BlenderService`` (with per-client return types), and
+    formats the result. The stubs give autocomplete for attributes that only exist
+    inside a running blender process; ``test-stubs`` checks them against it.
+
+    Args:
+        check (bool, optional): Generate into a temporary directory and fail if the
+            committed stub differs, without modifying the checkout. Defaults to False.
+    """
+    committed = Path("visionsim/simulate/blender.pyi")
+    if not check:
+        _generate_stubs(c, Path("."))
+        return
+
+    with tempfile.TemporaryDirectory(prefix=".stubs-check-", dir=ROOT_DIR) as tmp:
+        generated = _generate_stubs(c, Path(tmp).relative_to(ROOT_DIR))
+        stale = not filecmp.cmp(generated, committed, shallow=False)
+
+    if stale:
+        console.print("[red]Type stubs are stale; run `inv generate-stubs` and commit the result:[/red]")
+        console.print(f"  {committed}")
+        raise Exit(code=1)
 
 
 @task

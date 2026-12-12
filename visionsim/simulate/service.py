@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     import numpy.typing as npt
 
+    from visionsim.simulate.heatsim.adapter import AtlasPlan
     from visionsim.types import COLOR_MODES, EXR_CODECS, FILE_FORMATS, UpdateFn
 
 
@@ -164,7 +165,7 @@ class BlenderService(rpyc.Service):
         self._persistent_data_before_thermal: bool | None = None
         # TEXEL render domain: the AtlasPlan from the most recent exposed_prepare_thermal
         # call (None in VERTEX mode, or if TEXEL mode found nothing atlas-eligible).
-        self._thermal_atlas_plan: Any | None = None
+        self._thermal_atlas_plan: AtlasPlan | None = None
         # (tmin, tmax) preview colormap span from the most recent exposed_prepare_thermal
         # call, read back by the separate exposed_include_thermal call; None until then.
         self._thermal_temp_range: tuple[float, float] | None = None
@@ -746,7 +747,9 @@ class BlenderService(rpyc.Service):
                 c=1,
             )
 
-        color_mode = "BW" if (file_format.upper() == "OPEN_EXR" and bpy.app.version >= (4, 3, 0)) else "RGB"
+        color_mode: Literal["BW", "RGB"] = (
+            "BW" if (file_format.upper() == "OPEN_EXR" and bpy.app.version >= (4, 3, 0)) else "RGB"
+        )
         self._include_output(
             "depths",
             self.render_layers.outputs["Depth"],
@@ -973,7 +976,7 @@ class BlenderService(rpyc.Service):
                 c=3,
             )
 
-        color_mode = "RGB" if bpy.app.version < (4, 3, 0) else "BW"
+        color_mode: Literal["BW", "RGB"] = "RGB" if bpy.app.version < (4, 3, 0) else "BW"
         self._include_output(
             id_type,
             self.render_layers.outputs[pass_idx_name],
@@ -1507,7 +1510,7 @@ class BlenderService(rpyc.Service):
             self._persistent_data_before_thermal = self._loaded_persistent_data
             self.scene.render.use_persistent_data = False
 
-        history, atlas_plan, cache_root = self._thermal_solve(
+        history, atlas_plan, resolved_cache_root = self._thermal_solve(
             initial_temperature_K=initial_temperature_K,
             thermal_diffusivity_mm2_s=thermal_diffusivity_mm2_s,
             density_kg_m3=density_kg_m3,
@@ -1557,7 +1560,7 @@ class BlenderService(rpyc.Service):
                 atlas_path = adapter.write_atlas(
                     history,
                     atlas_plan,
-                    cache_root,
+                    resolved_cache_root,
                     defaults={
                         "initial_temperature_K": initial_temperature_K,
                         "thermal_diffusivity_mm2_s": thermal_diffusivity_mm2_s,
@@ -1860,7 +1863,8 @@ class BlenderService(rpyc.Service):
         if self.scene.frame_subframe != 0:
             raise ValueError("Thermal playback requires a saved integer animation frame")
         history = transient.read_frame(session, self.scene.frame_current)
-        plan = self._thermal_atlas_plan
+        if (plan := self._thermal_atlas_plan) is None:
+            raise RuntimeError("Transient playback requires a prepared atlas plan")
         adapter.refresh_atlas_geometry(self.scene, plan)
         with adapter.use_atlas_geometry(self.scene, plan):
             defaults = session["defaults"]
@@ -3132,7 +3136,7 @@ class BlenderService(rpyc.Service):
                 if region:
                     break
 
-            if region is None:
+            if window is None or area is None or region is None:
                 raise RuntimeError(
                     "Playblast rendering requires a 3D viewport (VIEW_3D area with a WINDOW region) "
                     "in one of the open windows, but none was found."

@@ -1,5 +1,5 @@
 import logging
-import os  # type: ignore
+import os
 import socket
 import subprocess
 from collections.abc import Callable, Collection, Generator, Iterable, Iterator
@@ -10,21 +10,16 @@ from typing import Any, Literal, type_check_only
 
 import bpy
 import multiprocess
-import numpy as np  # type: ignore
-import numpy.typing as npt  # type: ignore
+import numpy as np
+import numpy.typing as npt
 import rpyc
 import rpyc.utils.registry
 import rpyc.utils.server
 from typing_extensions import Self
 
-from visionsim.simulate.common import (
-    COLOR_MODE_CHANNELS,
-    EXPOSED_PREFIX,
-    FORMATS,
-    INDEX_PADDING,
-    ITEMS_PER_SUBFOLDER,
-    server_log,
-)
+from visionsim.simulate.common import COLOR_MODE_CHANNELS, FORMATS, INDEX_PADDING, ITEMS_PER_SUBFOLDER, server_log
+from visionsim.simulate.common import EXPOSED_PREFIX as EXPOSED_PREFIX
+from visionsim.simulate.config import ThermalConfig
 from visionsim.simulate.service import BlenderService
 from visionsim.types import COLOR_MODES, EXR_CODECS, FILE, FILE_FORMATS, RENDER_ENGINES, UpdateFn
 
@@ -736,11 +731,11 @@ class BlenderClient:
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -773,11 +768,11 @@ class BlenderClient:
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -811,11 +806,11 @@ class BlenderClient:
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -988,7 +983,7 @@ class BlenderClient:
         """
 
     @type_check_only
-    def move_keyframes(self, scale: float = 1.0, shift: float = 0.0) -> None:
+    def move_keyframes(self, scale=1.0, shift=0.0) -> None:
         """Adjusts keyframes in Blender animations, keypoints are first scaled then shifted.
 
         Args:
@@ -1090,7 +1085,7 @@ class BlenderClient:
         """
 
     @type_check_only
-    def render_current_frame(self, allow_skips: bool = True, dry_run: bool = False) -> None:
+    def render_current_frame(self, allow_skips=True, dry_run=False) -> None:
         """Generates a single frame in Blender at the current camera location,
         return the file paths for that frame, potentially including depth, normals, etc.
 
@@ -1105,16 +1100,12 @@ class BlenderClient:
         """
 
     @type_check_only
-    def render_frame(self, frame_number: int, allow_skips: bool = True, dry_run: bool = False) -> None:
+    def render_frame(self, frame_number: int, allow_skips=True, dry_run=False) -> None:
         """Render one camera frame using the current scene state."""
 
     @type_check_only
     def render_frames(
-        self,
-        frame_numbers: Iterable[int],
-        allow_skips: bool = True,
-        dry_run: bool = False,
-        update_fn: UpdateFn | None = None,
+        self, frame_numbers: Iterable[int], allow_skips=True, dry_run=False, update_fn: UpdateFn | None = None
     ) -> None:
         """Render all requested frames and return associated transforms dictionary.
 
@@ -1138,8 +1129,8 @@ class BlenderClient:
         frame_start: int | None = None,
         frame_end: int | None = None,
         frame_step: int | None = None,
-        allow_skips: bool = True,
-        dry_run: bool = False,
+        allow_skips=True,
+        dry_run=False,
         update_fn: UpdateFn | None = None,
     ) -> None:
         """Determines frame range to render, sets camera positions and orientations, and renders all frames in animation range.
@@ -1168,8 +1159,8 @@ class BlenderClient:
         frame_end: int | None = None,
         frame_step: int | None = None,
         video: bool = True,
-        allow_skips: bool = True,
-        dry_run: bool = False,
+        allow_skips=True,
+        dry_run=False,
         update_fn: UpdateFn | None = None,
     ) -> None:
         """Render a fast preview of the animation using Blender's viewport/OpenGL renderer.
@@ -1817,11 +1808,11 @@ class BlenderClients(tuple):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -1854,11 +1845,11 @@ class BlenderClients(tuple):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -1892,11 +1883,11 @@ class BlenderClients(tuple):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ...,
-        thermal_diffusivity_mm2_s: float = ...,
-        density_kg_m3: float = ...,
-        specific_heat_J_kgK: float = ...,
-        emissivity: float = ...,
+        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
+        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
+        density_kg_m3: float = ThermalConfig.density_kg_m3,
+        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
+        emissivity: float = ThermalConfig.emissivity,
         irradiance_scale: float = 1.0,
         sim_time_s: float = 1.0,
         timestep_s: float = 0.05,
@@ -2069,7 +2060,7 @@ class BlenderClients(tuple):
         """
 
     @type_check_only
-    def move_keyframes(self, scale: float = 1.0, shift: float = 0.0) -> None:
+    def move_keyframes(self, scale=1.0, shift=0.0) -> None:
         """Adjusts keyframes in Blender animations, keypoints are first scaled then shifted.
 
         Args:
@@ -2171,7 +2162,7 @@ class BlenderClients(tuple):
         """
 
     @type_check_only
-    def render_current_frame(self, allow_skips: bool = True, dry_run: bool = False) -> None:
+    def render_current_frame(self, allow_skips=True, dry_run=False) -> None:
         """Generates a single frame in Blender at the current camera location,
         return the file paths for that frame, potentially including depth, normals, etc.
 
@@ -2186,7 +2177,7 @@ class BlenderClients(tuple):
         """
 
     @type_check_only
-    def render_frame(self, frame_number: int, allow_skips: bool = True, dry_run: bool = False) -> None:
+    def render_frame(self, frame_number: int, allow_skips=True, dry_run=False) -> None:
         """Render one camera frame using the current scene state."""
 
     @type_check_only
@@ -2196,8 +2187,8 @@ class BlenderClients(tuple):
         frame_end: int | None = None,
         frame_step: int | None = None,
         video: bool = True,
-        allow_skips: bool = True,
-        dry_run: bool = False,
+        allow_skips=True,
+        dry_run=False,
         update_fn: UpdateFn | None = None,
     ) -> None:
         """Render a fast preview of the animation using Blender's viewport/OpenGL renderer.

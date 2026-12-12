@@ -32,6 +32,10 @@ jobs:
         run: inv lint
       - name: Test Stubs
         run: inv test-stubs
+      - name: Check type stubs are up to date
+        # Generated stub formatting is canonical on 3.14; see the API docs check below.
+        if: matrix.python-version == '3.14'
+        run: inv generate-stubs --check
       - name: Type check
         run: inv type-check
       - name: Check API docs are up to date
