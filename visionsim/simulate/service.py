@@ -32,6 +32,43 @@ from visionsim.simulate.config import ThermalConfig
 from visionsim.simulate.schema import _MODELS, _Camera, _Data, _Frame, _sqlite_database
 from visionsim.types import RENDER_ENGINES
 
+# name -> engine family -> (render socket, subpath, view-layer flag, denoiseable)
+_LIGHT_PASSES: dict[str, dict[RENDER_ENGINES, tuple[tuple[str, str, str, bool], ...]]] = {
+    "diffuse": {
+        "CYCLES": (
+            ("Diffuse Direct", "diffuse/direct", "use_pass_diffuse_direct", True),
+            ("Diffuse Indirect", "diffuse/indirect", "use_pass_diffuse_indirect", True),
+            ("Diffuse Color", "diffuse/color", "use_pass_diffuse_color", False),
+        ),
+        "EEVEE": (
+            ("Diffuse Direct", "diffuse/light", "use_pass_diffuse_direct", False),
+            ("Diffuse Color", "diffuse/color", "use_pass_diffuse_color", False),
+        ),
+    },
+    "specular": {
+        "CYCLES": (
+            ("Glossy Direct", "specular/direct", "use_pass_glossy_direct", True),
+            ("Glossy Indirect", "specular/indirect", "use_pass_glossy_indirect", True),
+            ("Glossy Color", "specular/color", "use_pass_glossy_color", False),
+        ),
+        "EEVEE": (
+            ("Glossy Direct", "specular/light", "use_pass_glossy_direct", False),
+            ("Glossy Color", "specular/color", "use_pass_glossy_color", False),
+        ),
+    },
+    "transmission": {
+        "CYCLES": (
+            ("Transmission Direct", "transmission/direct", "use_pass_transmission_direct", True),
+            ("Transmission Indirect", "transmission/indirect", "use_pass_transmission_indirect", True),
+            ("Transmission Color", "transmission/color", "use_pass_transmission_color", False),
+        ),
+    },
+    "emission": {
+        "CYCLES": (("Emission", "emission", "use_pass_emit", False),),
+        "EEVEE": (("Emission", "emission", "use_pass_emit", False),),
+    },
+}
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
@@ -351,6 +388,34 @@ class BlenderService(rpyc.Service):
             c = COLOR_MODE_CHANNELS.get(color_mode.upper())
 
         self.register_output_type(subpath, node, slot, c=c)
+
+    def _include_light_passes(
+        self,
+        family: RENDER_ENGINES | None,
+        name: str,
+        file_format: FILE_FORMATS,
+        color_mode: COLOR_MODES,
+        exr_codec: EXR_CODECS,
+        bit_depth: Literal[8, 16, 32],
+        denoise: bool = False,
+    ) -> None:
+        specs = _LIGHT_PASSES[name].get(family) if family else None
+        if specs is None:
+            self.log.warning(f"{name.capitalize()} passes are not supported for engine {self.scene.render.engine}")
+            return
+
+        for socket, subpath, flag, noisy in specs:
+            setattr(self.view_layer, flag, True)
+            self._include_output(
+                subpath,
+                self.render_layers.outputs[pass_socket(socket)],
+                label=f"{socket} Output",
+                file_format=file_format,
+                color_mode=color_mode,
+                exr_codec=exr_codec,
+                bit_depth=bit_depth,
+                denoise=denoise and noisy,
+            )
 
     def _save_metadata(
         self,
@@ -1092,38 +1157,7 @@ class BlenderService(rpyc.Service):
                 Has no effect when not using Cycles. Defaults to True.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family == "CYCLES":
-            # (pass_name, subpath, apply_denoise)
-            passes = [
-                (pass_socket("Diffuse Direct"), "diffuse/direct", denoise),
-                (pass_socket("Diffuse Indirect"), "diffuse/indirect", denoise),
-                (pass_socket("Diffuse Color"), "diffuse/color", False),
-            ]
-            self.view_layer.use_pass_diffuse_direct = True
-            self.view_layer.use_pass_diffuse_indirect = True
-            self.view_layer.use_pass_diffuse_color = True
-        elif family == "EEVEE":
-            passes = [
-                (pass_socket("Diffuse Direct"), "diffuse/light", False),
-                (pass_socket("Diffuse Color"), "diffuse/color", False),
-            ]
-            self.view_layer.use_pass_diffuse_direct = True
-            self.view_layer.use_pass_diffuse_color = True
-        else:
-            self.log.warning(f"Diffuse passes are not supported for engine {self.scene.render.engine}")
-            return
-
-        for pass_name, subpath, apply_denoise in passes:
-            self._include_output(
-                subpath,
-                self.render_layers.outputs[pass_name],
-                label=f"{pass_name} Output",
-                file_format=file_format,
-                color_mode=color_mode,
-                exr_codec=exr_codec,
-                bit_depth=bit_depth,
-                denoise=apply_denoise,
-            )
+        self._include_light_passes(family, "diffuse", file_format, color_mode, exr_codec, bit_depth, denoise)
 
     @require_initialized_service
     def exposed_include_specular_pass(
@@ -1153,38 +1187,7 @@ class BlenderService(rpyc.Service):
                 Has no effect when not using Cycles. Defaults to True.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family == "CYCLES":
-            # (pass_name, subpath, apply_denoise)
-            passes = [
-                (pass_socket("Glossy Direct"), "specular/direct", denoise),
-                (pass_socket("Glossy Indirect"), "specular/indirect", denoise),
-                (pass_socket("Glossy Color"), "specular/color", False),
-            ]
-            self.view_layer.use_pass_glossy_direct = True
-            self.view_layer.use_pass_glossy_indirect = True
-            self.view_layer.use_pass_glossy_color = True
-        elif family == "EEVEE":
-            passes = [
-                (pass_socket("Glossy Direct"), "specular/light", False),
-                (pass_socket("Glossy Color"), "specular/color", False),
-            ]
-            self.view_layer.use_pass_glossy_direct = True
-            self.view_layer.use_pass_glossy_color = True
-        else:
-            self.log.warning(f"Specular passes are not supported for engine {self.scene.render.engine}")
-            return
-
-        for pass_name, subpath, apply_denoise in passes:
-            self._include_output(
-                subpath,
-                self.render_layers.outputs[pass_name],
-                label=f"{pass_name} Output",
-                file_format=file_format,
-                color_mode=color_mode,
-                exr_codec=exr_codec,
-                bit_depth=bit_depth,
-                denoise=apply_denoise,
-            )
+        self._include_light_passes(family, "specular", file_format, color_mode, exr_codec, bit_depth, denoise)
 
     @require_initialized_service
     def exposed_include_transmission_pass(
@@ -1214,31 +1217,7 @@ class BlenderService(rpyc.Service):
                 Has no effect when not using Cycles. Defaults to True.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family == "CYCLES":
-            # (pass_name, subpath, apply_denoise)
-            passes = [
-                (pass_socket("Transmission Direct"), "transmission/direct", denoise),
-                (pass_socket("Transmission Indirect"), "transmission/indirect", denoise),
-                (pass_socket("Transmission Color"), "transmission/color", False),
-            ]
-            self.view_layer.use_pass_transmission_direct = True
-            self.view_layer.use_pass_transmission_indirect = True
-            self.view_layer.use_pass_transmission_color = True
-        else:
-            self.log.warning(f"Transmission passes are not supported for engine {self.scene.render.engine}")
-            return
-
-        for pass_name, subpath, apply_denoise in passes:
-            self._include_output(
-                subpath,
-                self.render_layers.outputs[pass_name],
-                label=f"{pass_name} Output",
-                file_format=file_format,
-                color_mode=color_mode,
-                exr_codec=exr_codec,
-                bit_depth=bit_depth,
-                denoise=apply_denoise,
-            )
+        self._include_light_passes(family, "transmission", file_format, color_mode, exr_codec, bit_depth, denoise)
 
     @require_initialized_service
     def exposed_include_emission_pass(
@@ -1259,20 +1238,7 @@ class BlenderService(rpyc.Service):
             bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family not in ("CYCLES", "EEVEE"):
-            self.log.warning(f"Emission pass is not supported for engine {self.scene.render.engine}")
-            return
-
-        self.view_layer.use_pass_emit = True
-        self._include_output(
-            "emission",
-            self.render_layers.outputs[pass_socket("Emission")],
-            label="Emission Output",
-            file_format=file_format,
-            color_mode=color_mode,
-            exr_codec=exr_codec,
-            bit_depth=bit_depth,
-        )
+        self._include_light_passes(family, "emission", file_format, color_mode, exr_codec, bit_depth)
 
     @require_initialized_service
     def exposed_include_points(

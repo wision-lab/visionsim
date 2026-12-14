@@ -113,65 +113,44 @@ class MaterialsConfig:
 
 
 @dataclass
-class DiffusePassConfig:
+class _LightPassConfig:
+    file_format: FILE_FORMATS = "OPEN_EXR"
+    """File format used to save light passes"""
+    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
+    """Mode to save light passes in: grayscale, color or color+alpha"""
+    exr_codec: EXR_CODECS = "DWAA"
+    """Encoding used to compress EXRs"""
+    bit_depth: Literal[8, 16, 32] = 32
+    """Bit depth used for saving light passes"""
+
+
+@dataclass
+class DiffusePassConfig(_LightPassConfig):
     """For more information see :meth:`include_diffuse_pass <visionsim.simulate.service.BlenderService.exposed_include_diffuse_pass>`."""
 
-    file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save diffuse passes"""
-    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save diffuse passes in: grayscale, color or color+alpha"""
-    exr_codec: EXR_CODECS = "DWAA"
-    """Encoding used to compress EXRs"""
-    bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving diffuse passes"""
     denoise: bool = True
-    """If true, apply denoising to the direct and indirect diffuse passes (Cycles only)"""
+    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
 
 
 @dataclass
-class SpecularPassConfig:
+class SpecularPassConfig(_LightPassConfig):
     """For more information see :meth:`include_specular_pass <visionsim.simulate.service.BlenderService.exposed_include_specular_pass>`."""
 
-    file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save specular passes"""
-    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save specular passes in: grayscale, color or color+alpha"""
-    exr_codec: EXR_CODECS = "DWAA"
-    """Encoding used to compress EXRs"""
-    bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving specular passes"""
     denoise: bool = True
-    """If true, apply denoising to the direct and indirect specular passes (Cycles only)"""
+    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
 
 
 @dataclass
-class TransmissionPassConfig:
+class TransmissionPassConfig(_LightPassConfig):
     """For more information see :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>`."""
 
-    file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save transmission passes"""
-    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save transmission passes in: grayscale, color or color+alpha"""
-    exr_codec: EXR_CODECS = "DWAA"
-    """Encoding used to compress EXRs"""
-    bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving transmission passes"""
     denoise: bool = True
-    """If true, apply denoising to the direct and indirect transmission passes (Cycles only)"""
+    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
 
 
 @dataclass
-class EmissionPassConfig:
+class EmissionPassConfig(_LightPassConfig):
     """For more information see :meth:`include_emission_pass <visionsim.simulate.service.BlenderService.exposed_include_emission_pass>`."""
-
-    file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save the emission pass"""
-    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save the emission pass in: grayscale, color or color+alpha"""
-    exr_codec: EXR_CODECS = "DWAA"
-    """Encoding used to compress EXRs"""
-    bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving the emission pass"""
 
 
 @dataclass
