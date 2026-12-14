@@ -735,6 +735,25 @@ class BlenderClient:
         """
 
     @type_check_only
+    def include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
     def include_points(
         self, preview: bool = True, exr_codec: EXR_CODECS = "DWAA", bit_depth: Literal[16, 32] = 32
     ) -> None:
@@ -1837,6 +1856,25 @@ class BlenderClients(tuple):
             denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
                 before saving. The colour pass is left undenoised as it is noise-free by nature.
                 Has no effect when not using Cycles. Defaults to True.
+        """
+
+    @type_check_only
+    def include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
         """
 
     @type_check_only

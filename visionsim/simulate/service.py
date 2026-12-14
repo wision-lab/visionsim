@@ -1241,6 +1241,40 @@ class BlenderService(rpyc.Service):
             )
 
     @require_initialized_service
+    def exposed_include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        if family not in ("CYCLES", "EEVEE"):
+            self.log.warning(f"Emission pass is not supported for engine {self.scene.render.engine}")
+            return
+
+        self.view_layer.use_pass_emit = True
+        self._include_output(
+            "emission",
+            self.render_layers.outputs[pass_socket("Emission")],
+            label="Emission Output",
+            file_format=file_format,
+            color_mode=color_mode,
+            exr_codec=exr_codec,
+            bit_depth=bit_depth,
+        )
+
+    @require_initialized_service
     def exposed_include_points(
         self,
         preview: bool = True,

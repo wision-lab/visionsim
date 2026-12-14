@@ -23,6 +23,7 @@ SCENE = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
         "diffuse/color",
         "specular/light",
         "specular/color",
+        "emission",
         "points",
         "previews/depths",
         "previews/normals",
@@ -47,6 +48,7 @@ def test_eevee_layout(eevee_dataset, gt_type):
         ("flows", (50, 50, 4), False),
         ("diffuse/light", (50, 50, 3), False),
         ("specular/light", (50, 50, 3), False),
+        ("emission", (50, 50, 3), False),
         ("points", (50, 50, 3), False),
     ],
 )

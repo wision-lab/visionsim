@@ -13,6 +13,7 @@ Many types of ground truth annotations can be generated, some during the main re
 - **Diffuse Passes:** Light reflected off surfaces in a non-directional way. For CYCLES, this includes Direct, Indirect, and Color passes. For EEVEE, this includes Light and Color passes. These are saved as 3-channel EXR files.
 - **Specular Passes:** Light reflected off surfaces in a directional/shiny way. For CYCLES, this refers to Glossy Direct, Indirect, and Color passes. For EEVEE, this includes Specular Light and Color passes. These are saved as 3-channel EXR files.
 - **Transmission Passes:** Light passing through refractive surfaces such as glass. Available for CYCLES only: Transmission Direct, Indirect, and Color passes. These are saved as 3-channel EXR files.
+- **Emission Passes:** Light emitted by directly visible surfaces and materials. Available for CYCLES and EEVEE, saved as a 3-channel EXR file.
 - **Point Maps:** World-space positions (X, Y, Z) for each pixel. These are saved as 3-channel floating point EXR files.
 - **Camera Intrinsics & Extrinsics:** Camera intrinsic parameters such as focal lengths, principal point, image size and framerate, plus camera positions (extrinsics), are automatically recorded for every rendered frame and saved in a ``transforms.db`` file.
 
@@ -23,7 +24,7 @@ Many types of ground truth annotations can be generated, some during the main re
 .. warning::
 
    All outputs are available with CYCLES. EEVEE Next requires Blender 4.2 or newer and
-   supports frames, depths, normals, flows, points, and diffuse/specular light passes.
+   supports frames, depths, normals, flows, points, and diffuse/specular/emission light passes.
    EEVEE does not provide segmentation or material index passes; explicit requests fail and
    ``include_all`` skips them. It also has no indirect or transmission passes, and denoising
    is Cycles-only.
@@ -182,6 +183,17 @@ For CYCLES:
 EEVEE folds transmission into its specular passes and has no separate transmission passes. Requesting them logs a warning and writes nothing.
 
 See :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>` and the `Blender documentation <https://docs.blender.org/manual/en/latest/render/layers/passes.html#light>`_ for more.
+
+|
+
+Emission Passes
+---------------
+
+The emission pass captures light emitted by directly visible surfaces and materials, such as lamps and screens. Emission that bounces off other surfaces is included in the diffuse and glossy indirect passes instead.
+
+Both CYCLES and EEVEE provide a single **Emission** pass.
+
+See :meth:`include_emission_pass <visionsim.simulate.service.BlenderService.exposed_include_emission_pass>` and the `Blender documentation <https://docs.blender.org/manual/en/latest/render/layers/passes.html#light>`_ for more.
 
 |
 

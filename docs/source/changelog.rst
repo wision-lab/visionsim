@@ -24,6 +24,8 @@ Added
 - Cycles transmission light passes via ``--config.include-transmission-pass``, written to
   ``transmission/direct``, ``transmission/indirect`` and ``transmission/color``. EEVEE has
   no transmission passes and logs a warning.
+- Emission light pass via ``--config.include-emission-pass``, written to ``emission`` for
+  both Cycles and EEVEE.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including

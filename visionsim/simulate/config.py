@@ -161,6 +161,20 @@ class TransmissionPassConfig:
 
 
 @dataclass
+class EmissionPassConfig:
+    """For more information see :meth:`include_emission_pass <visionsim.simulate.service.BlenderService.exposed_include_emission_pass>`."""
+
+    file_format: FILE_FORMATS = "OPEN_EXR"
+    """File format used to save the emission pass"""
+    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
+    """Mode to save the emission pass in: grayscale, color or color+alpha"""
+    exr_codec: EXR_CODECS = "DWAA"
+    """Encoding used to compress EXRs"""
+    bit_depth: Literal[8, 16, 32] = 32
+    """Bit depth used for saving the emission pass"""
+
+
+@dataclass
 class PointsConfig:
     """For more information see :meth:`include_points <visionsim.simulate.service.BlenderService.exposed_include_points>`."""
 
@@ -387,6 +401,10 @@ class RenderConfig(ConfigIO):
     """If true, enable transmission light pass outputs"""
     transmission_pass: TransmissionPassConfig = field(default_factory=TransmissionPassConfig)
     """Transmission light passes configuration options"""
+    include_emission_pass: bool = False
+    """If true, enable the emission light pass output"""
+    emission_pass: EmissionPassConfig = field(default_factory=EmissionPassConfig)
+    """Emission light pass configuration options"""
     include_points: bool = False
     """If true, enable world-space point map outputs"""
     points: PointsConfig = field(default_factory=PointsConfig)
@@ -453,6 +471,7 @@ class RenderConfig(ConfigIO):
             config.include_diffuse_pass = True
             config.include_specular_pass = True
             config.include_transmission_pass = True
+            config.include_emission_pass = True
             config.include_points = True
             config.include_thermal = True
 

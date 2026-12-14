@@ -329,6 +329,7 @@ def test_resolved_expands_include_all_without_mutating():
     assert resolved.include_depths is True
     assert resolved.include_thermal is True
     assert resolved.include_transmission_pass is True
+    assert resolved.include_emission_pass is True
     assert config.include_depths is False
     assert resolved.resolved() == resolved
 

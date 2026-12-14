@@ -115,6 +115,8 @@ def _prepare_render_job(
         client.include_specular_pass(**asdict(config.specular_pass))
     if config.include_transmission_pass:
         client.include_transmission_pass(**asdict(config.transmission_pass))
+    if config.include_emission_pass:
+        client.include_emission_pass(**asdict(config.emission_pass))
     if config.include_points:
         client.include_points(**asdict(config.points))
     if config.include_thermal:

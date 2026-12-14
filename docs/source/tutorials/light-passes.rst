@@ -8,15 +8,17 @@ A render is a single flattened image: once it is written you cannot change the l
 Enabling them
 -------------
 
-Pass ``--config.include-diffuse-pass``, ``--config.include-specular-pass`` and/or
-``--config.include-transmission-pass`` to render them alongside the combined frame:
+Pass ``--config.include-diffuse-pass``, ``--config.include-specular-pass``,
+``--config.include-transmission-pass`` and/or ``--config.include-emission-pass`` to render
+them alongside the combined frame:
 
 .. code-block:: bash
 
     visionsim blender.render-animation scene.blend output/ \
         --config.include-diffuse-pass \
         --config.include-specular-pass \
-        --config.include-transmission-pass
+        --config.include-transmission-pass \
+        --config.include-emission-pass
 
 Every flag and render option works the same with :func:`blender.render-frame <visionsim.cli.blender.render_frame>`, which renders a single frame instead.
 
@@ -27,11 +29,13 @@ Cycles writes:
 - ``diffuse/direct``, ``diffuse/indirect``, ``diffuse/color``
 - ``specular/direct``, ``specular/indirect``, ``specular/color``
 - ``transmission/direct``, ``transmission/indirect``, ``transmission/color``
+- ``emission``
 
 EEVEE Next writes:
 
 - ``diffuse/light``, ``diffuse/color``
 - ``specular/light``, ``specular/color``
+- ``emission``
 
 Select EEVEE with ``--config.engine EEVEE``. It requires Blender 4.2 or newer.
 
@@ -99,7 +103,7 @@ Diffuse Direct is the light reaching surfaces straight from a source, and Diffus
 How the passes combine
 ----------------------
 
-The individual passes add and multiply back into the combined image. The lighting passes are simply summed, since they are each a separate contribution to the same pixel. The color passes are not light at all but base color, so they are multiplied in: ``(diffuse direct + diffuse indirect) × diffuse color`` gives back the diffuse lighting of the final render, and the same holds for the glossy and transmission passes before they are added together. Transmission passes are Cycles-only.
+The individual passes add and multiply back into the combined image. The lighting passes are simply summed, since they are each a separate contribution to the same pixel. The color passes are not light at all but base color, so they are multiplied in: ``(diffuse direct + diffuse indirect) × diffuse color`` gives back the diffuse lighting of the final render, and the same holds for the glossy and transmission passes before they are added together. Transmission passes are Cycles-only. Emission is added directly and has no color pass.
 
 .. tab-set::
 
@@ -126,7 +130,7 @@ EEVEE does not separate direct from indirect light, nor support transmission pas
 Caveats
 -------
 
-Only the diffuse, glossy and transmission passes described above are available. Blender can also expose volume, emission and environment passes, but ``render-animation`` does not render those yet, so a scene that leans on volumetrics or emitters needs them composited by hand in Blender.
+Only the diffuse, glossy, transmission and emission passes described above are available. Blender can also expose volume and environment passes, but ``render-animation`` does not render those yet, so a scene that leans on volumetrics or world lighting needs them composited by hand in Blender.
 
 Each pass is stored as a linear EXR at the render's full resolution, so enabling them can take significant disk space, several times that of the frames themselves. Saving them as half-float or with a lighter codec brings that back down at some precision cost.
 
