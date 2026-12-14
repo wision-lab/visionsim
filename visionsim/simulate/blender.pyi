@@ -707,6 +707,34 @@ class BlenderClient:
         """
 
     @type_check_only
+    def include_transmission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+        denoise: bool = True,
+    ) -> None:
+        """Sets up Blender compositor to include transmission light passes for rendered images.
+
+        For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
+        EEVEE has no transmission passes and logs a warning.
+
+        Note:
+            When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
+            as they rely on raytracing. To mitigate this, you can either increase the number of samples, or the threshold in the :meth:`cycles_settings <exposed_cycles_settings>`, or/and use the denoise option.
+
+        Args:
+            file_format (str, optional): Format to save transmission passes as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+            denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
+                before saving. The colour pass is left undenoised as it is noise-free by nature.
+                Has no effect when not using Cycles. Defaults to True.
+        """
+
+    @type_check_only
     def include_points(
         self, preview: bool = True, exr_codec: EXR_CODECS = "DWAA", bit_depth: Literal[16, 32] = 32
     ) -> None:
@@ -1775,6 +1803,34 @@ class BlenderClients(tuple):
 
         Args:
             file_format (str, optional): Format to save specular passes as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+            denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
+                before saving. The colour pass is left undenoised as it is noise-free by nature.
+                Has no effect when not using Cycles. Defaults to True.
+        """
+
+    @type_check_only
+    def include_transmission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+        denoise: bool = True,
+    ) -> None:
+        """Sets up Blender compositor to include transmission light passes for rendered images.
+
+        For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
+        EEVEE has no transmission passes and logs a warning.
+
+        Note:
+            When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
+            as they rely on raytracing. To mitigate this, you can either increase the number of samples, or the threshold in the :meth:`cycles_settings <exposed_cycles_settings>`, or/and use the denoise option.
+
+        Args:
+            file_format (str, optional): Format to save transmission passes as. Defaults to "OPEN_EXR".
             color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
             exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
             bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.

@@ -77,7 +77,7 @@ Playblast rendering needs a GL context. Viewport rendering runs in a live window
 
 Blender 4.2 or newer is required. The viewport renderer used here is unavailable on older versions, and the command raises a ``RuntimeError`` if yours is too old.
 
-No ground truth annotations are produced. Depths, normals, flows, segmentations, materials, diffuse/specular passes and point maps are all silently dropped. The ``include_*`` fields of :class:`RenderConfig <visionsim.simulate.config.RenderConfig>` have no effect here; only the color preview is written.
+No ground truth annotations are produced. Depths, normals, flows, segmentations, materials, diffuse/specular/transmission passes and point maps are all silently dropped. The ``include_*`` fields of :class:`RenderConfig <visionsim.simulate.config.RenderConfig>` have no effect here; only the color preview is written.
 
 Viewport settings come from the blend-file. Engine, shading, anti-aliasing and sampling are whatever the viewport is set to. ``RenderConfig`` options that only apply to Cycles, such as ``cycles.device_type``, ``cycles.max_samples`` or ``cycles.use_denoising``, are ignored.
 

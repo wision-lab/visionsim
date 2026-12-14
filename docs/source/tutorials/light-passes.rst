@@ -8,13 +8,15 @@ A render is a single flattened image: once it is written you cannot change the l
 Enabling them
 -------------
 
-Pass ``--config.include-diffuse-pass`` and/or ``--config.include-specular-pass`` to render them alongside the combined frame:
+Pass ``--config.include-diffuse-pass``, ``--config.include-specular-pass`` and/or
+``--config.include-transmission-pass`` to render them alongside the combined frame:
 
 .. code-block:: bash
 
     visionsim blender.render-animation scene.blend output/ \
         --config.include-diffuse-pass \
-        --config.include-specular-pass
+        --config.include-specular-pass \
+        --config.include-transmission-pass
 
 Every flag and render option works the same with :func:`blender.render-frame <visionsim.cli.blender.render_frame>`, which renders a single frame instead.
 
@@ -24,6 +26,7 @@ Cycles writes:
 
 - ``diffuse/direct``, ``diffuse/indirect``, ``diffuse/color``
 - ``specular/direct``, ``specular/indirect``, ``specular/color``
+- ``transmission/direct``, ``transmission/indirect``, ``transmission/color``
 
 EEVEE Next writes:
 
@@ -34,7 +37,7 @@ Select EEVEE with ``--config.engine EEVEE``. It requires Blender 4.2 or newer.
 
 They are written as 32-bit EXR, because the values are linear light rather than display-ready color. Cycles and EEVEE name these differently; see the note under the diagram below.
 
-By default the direct and indirect passes are denoised individually as they are saved, since they can be very noisy in dark regions, particularly at low sample counts. The color passes are never denoised, being noise-free by nature. Pass ``--config.diffuse-pass.no-denoise`` or ``--config.specular-pass.no-denoise`` to save them raw instead, and note that this only applies to Cycles.
+By default the direct and indirect passes are denoised individually as they are saved, since they can be very noisy in dark regions, particularly at low sample counts. The color passes are never denoised, being noise-free by nature. Pass ``--config.diffuse-pass.no-denoise``, ``--config.specular-pass.no-denoise`` or ``--config.transmission-pass.no-denoise`` to save them raw instead, and note that this only applies to Cycles.
 
 |
 
@@ -96,7 +99,7 @@ Diffuse Direct is the light reaching surfaces straight from a source, and Diffus
 How the passes combine
 ----------------------
 
-The individual passes add and multiply back into the combined image. The lighting passes are simply summed, since they are each a separate contribution to the same pixel. The color passes are not light at all but base color, so they are multiplied in: ``(diffuse direct + diffuse indirect) × diffuse color`` gives back the diffuse lighting of the final render, and the same holds for the glossy passes before the two are added together.
+The individual passes add and multiply back into the combined image. The lighting passes are simply summed, since they are each a separate contribution to the same pixel. The color passes are not light at all but base color, so they are multiplied in: ``(diffuse direct + diffuse indirect) × diffuse color`` gives back the diffuse lighting of the final render, and the same holds for the glossy and transmission passes before they are added together. Transmission passes are Cycles-only.
 
 .. tab-set::
 
@@ -123,7 +126,7 @@ EEVEE does not separate direct from indirect light, nor support transmission pas
 Caveats
 -------
 
-Only the diffuse and glossy passes described above are available. Blender can also expose transmission, volume, emission and environment passes, but ``render-animation`` does not render those yet, so a scene that leans on glass or volumetrics needs them composited by hand in Blender.
+Only the diffuse, glossy and transmission passes described above are available. Blender can also expose volume, emission and environment passes, but ``render-animation`` does not render those yet, so a scene that leans on volumetrics or emitters needs them composited by hand in Blender.
 
 Each pass is stored as a linear EXR at the render's full resolution, so enabling them can take significant disk space, several times that of the frames themselves. Saving them as half-float or with a lighter codec brings that back down at some precision cost.
 

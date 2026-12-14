@@ -501,6 +501,7 @@ def optimize_rate(
     probe_config.include_composites = False
     probe_config.include_diffuse_pass = False
     probe_config.include_specular_pass = False
+    probe_config.include_transmission_pass = False
     probe_config.include_depths = max_depth is not None
     probe_config.include_normals = False
     probe_config.include_segmentations = False

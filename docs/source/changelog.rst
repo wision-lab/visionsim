@@ -21,6 +21,9 @@ Added
   default so frame order and job partitioning do not change output.
 - An EEVEE tutorial covering engine selection, scene preparation, light probes, raytracing,
   and why EEVEE output differs from Cycles.
+- Cycles transmission light passes via ``--config.include-transmission-pass``, written to
+  ``transmission/direct``, ``transmission/indirect`` and ``transmission/color``. EEVEE has
+  no transmission passes and logs a warning.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including

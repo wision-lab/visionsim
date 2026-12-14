@@ -19,6 +19,9 @@ _PASS_SOCKETS = {
     "Glossy Direct": "GlossDir",
     "Glossy Indirect": "GlossInd",
     "Glossy Color": "GlossCol",
+    "Transmission Direct": "TransDir",
+    "Transmission Indirect": "TransInd",
+    "Transmission Color": "TransCol",
     "Object Index": "IndexOB",
     "Material Index": "IndexMA",
 }

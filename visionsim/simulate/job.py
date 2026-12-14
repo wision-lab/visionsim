@@ -113,6 +113,8 @@ def _prepare_render_job(
         client.include_diffuse_pass(**asdict(config.diffuse_pass))
     if config.include_specular_pass:
         client.include_specular_pass(**asdict(config.specular_pass))
+    if config.include_transmission_pass:
+        client.include_transmission_pass(**asdict(config.transmission_pass))
     if config.include_points:
         client.include_points(**asdict(config.points))
     if config.include_thermal:

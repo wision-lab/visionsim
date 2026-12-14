@@ -12,6 +12,7 @@ Many types of ground truth annotations can be generated, some during the main re
 - **Material Maps:** Assign a unique material ID to each pixel. Similar to segmentation maps, these are saved as single-channel integer EXR files. Multiple objects can be assigned the same material ID if they share the same material.
 - **Diffuse Passes:** Light reflected off surfaces in a non-directional way. For CYCLES, this includes Direct, Indirect, and Color passes. For EEVEE, this includes Light and Color passes. These are saved as 3-channel EXR files.
 - **Specular Passes:** Light reflected off surfaces in a directional/shiny way. For CYCLES, this refers to Glossy Direct, Indirect, and Color passes. For EEVEE, this includes Specular Light and Color passes. These are saved as 3-channel EXR files.
+- **Transmission Passes:** Light passing through refractive surfaces such as glass. Available for CYCLES only: Transmission Direct, Indirect, and Color passes. These are saved as 3-channel EXR files.
 - **Point Maps:** World-space positions (X, Y, Z) for each pixel. These are saved as 3-channel floating point EXR files.
 - **Camera Intrinsics & Extrinsics:** Camera intrinsic parameters such as focal lengths, principal point, image size and framerate, plus camera positions (extrinsics), are automatically recorded for every rendered frame and saved in a ``transforms.db`` file.
 
@@ -164,6 +165,23 @@ For EEVEE:
 See :meth:`include_specular_pass <visionsim.simulate.service.BlenderService.exposed_include_specular_pass>` and the `Blender documentation <https://docs.blender.org/manual/en/latest/render/layers/passes.html#light>`_ for more.
 
 See :doc:`Light Passes <../../tutorials/light-passes>` for rendered examples of each pass.
+
+|
+
+Transmission Passes
+-------------------
+
+Transmission passes capture light that passes through refractive surfaces such as glass, separating it from diffuse and glossy reflection.
+
+For CYCLES:
+
+- **Transmission Direct:** Light transmitted directly from sources.
+- **Transmission Indirect:** Light transmitted after bouncing off other surfaces.
+- **Transmission Color:** The color of the transmission.
+
+EEVEE folds transmission into its specular passes and has no separate transmission passes. Requesting them logs a warning and writes nothing.
+
+See :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>` and the `Blender documentation <https://docs.blender.org/manual/en/latest/render/layers/passes.html#light>`_ for more.
 
 |
 

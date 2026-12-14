@@ -42,6 +42,7 @@ def get_public_members(obj, module=None):
         (service.BlenderService.exposed_include_materials, config.MaterialsConfig),
         (service.BlenderService.exposed_include_diffuse_pass, config.DiffusePassConfig),
         (service.BlenderService.exposed_include_specular_pass, config.SpecularPassConfig),
+        (service.BlenderService.exposed_include_transmission_pass, config.TransmissionPassConfig),
         (service.BlenderService.exposed_include_points, config.PointsConfig),
         (service.BlenderService.exposed_eevee_settings, config.EeveeConfig),
         (service.BlenderService.exposed_include_thermal, config.ThermalConfig),
