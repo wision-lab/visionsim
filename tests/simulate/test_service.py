@@ -1,5 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -88,8 +89,20 @@ def test_skipped_render_does_not_apply_transient_frame(monkeypatch):
     )
 
     BlenderService.exposed_render_current_frame(service, allow_skips=True)
-
     assert applied == []
+
+
+def test_unsupported_light_pass_warns():
+    service = SimpleNamespace(
+        log=MagicMock(),
+        scene=SimpleNamespace(render=SimpleNamespace(engine="BLENDER_EEVEE")),
+        _include_output=MagicMock(),
+    )
+
+    BlenderService._include_light_passes(service, "EEVEE", "transmission", "OPEN_EXR", "RGB", "DWAA", 32, True)
+
+    service.log.warning.assert_called_once()
+    service._include_output.assert_not_called()
 
 
 def test_batch_main_output_stays_in_staging(monkeypatch, tmp_path):
