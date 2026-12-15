@@ -1703,35 +1703,10 @@ class BlenderService(rpyc.Service):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
-        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
-        density_kg_m3: float = ThermalConfig.density_kg_m3,
-        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
-        emissivity: float = ThermalConfig.emissivity,
-        irradiance_scale: float = 1.0,
-        sim_time_s: float = 1.0,
-        timestep_s: float = 0.05,
-        bake_samples: int = 1024,
-        irradiance_texture_size: int = 512,
-        device: Literal["cuda", "cpu"] = "cuda",
-        render_domain: Literal["AUTO", "VERTEX", "TEXEL"] = "AUTO",
-        atlas_texel_density: float = 1500.0,
-        atlas_tile_min: int = 16,
-        atlas_tile_max: int = 512,
-        atlas_texel_soft_max: int = 500_000,
-        recompute: bool = False,
-        radiance_scale: float = 1.0,
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
-        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
-        substeps_per_frame: int = 1,
-        laplacian_update_every_steps: int = 1,
-        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
-        irradiance_bake_every_n_frames: int = 1,
-        simulation_start_frame: int | None = None,
-        simulation_end_frame: int | None = None,
-        cache_root: str | None = None,
+        radiance_scale: float = 1.0,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
         # Temperature ground-truth output (Kelvin), driven by the "temperature" AOV
@@ -1812,15 +1787,17 @@ class BlenderService(rpyc.Service):
             }
 
     @staticmethod
-    def _thermal_values(config: dict[str, Any]) -> dict[str, Any]:
-        # asdict deepcopies, which tries to pickle a Path that arrived as an rpyc netref
-        # (pickling is disabled); the exposed_* methods consume it via ``Path(str(...))``.
-        return vars(ThermalConfig(**dict(config)))
+    def _parse_thermal_config(config: dict[str, Any]) -> ThermalConfig:
+        # Constructing from a dict avoids asdict, which deepcopies and tries to pickle a
+        # Path that arrived as an rpyc netref (pickling is disabled); callers consume it
+        # via ``Path(str(...))``.
+        return ThermalConfig(**dict(config))
 
     @require_initialized_service
     def exposed_configure_thermal(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and prepare both thermal outputs."""
-        values = self._thermal_values(config)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
 
         if values["mode"] == "TRANSIENT":
@@ -1829,14 +1806,15 @@ class BlenderService(rpyc.Service):
         self._thermal_cache_root = Path(str(values["cache_root"])) if values["cache_root"] is not None else None
         values = {k: v for k, v in values.items() if k not in TRANSIENT_FIELDS}
         self.exposed_prepare_thermal(**values)
-        self.exposed_include_thermal(**values)
+        self.exposed_include_thermal(**cfg.output_kwargs())
 
     @require_initialized_service
     def exposed_heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
         from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
 
-        values = self._thermal_values(config)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         if values["mode"] == "TRANSIENT":
             self.exposed_prepare_transient(values, render_outputs=False)
             return
@@ -1851,8 +1829,8 @@ class BlenderService(rpyc.Service):
         from visionsim.simulate.heatsim import adapter, cache, thermal_shader, transient
         from visionsim.simulate.heatsim.geometry import release_meshes
 
-        values = self._thermal_values(config)
-        cfg = ThermalConfig(**values)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         if cfg.mode != "TRANSIENT":
             raise ValueError("prepare_transient requires thermal.mode=TRANSIENT")
         if self._thermal_atlas_plan is not None:
@@ -1902,7 +1880,7 @@ class BlenderService(rpyc.Service):
                 self._apply_transient_frame()
                 with adapter.use_atlas_geometry(self.scene, plan):
                     thermal_shader.setup_temperature_aov(self.scene, self.view_layer)
-                self.exposed_include_thermal(**{k: v for k, v in values.items() if k not in transient.TRANSIENT_FIELDS})
+                self.exposed_include_thermal(**cfg.output_kwargs())
             finally:
                 self.scene.frame_set(original_frame, subframe=original_subframe)
         return str(session["root"])

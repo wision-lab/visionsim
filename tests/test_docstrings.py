@@ -46,7 +46,6 @@ def get_public_members(obj, module=None):
         (service.BlenderService.exposed_include_emission_pass, config.EmissionPassConfig),
         (service.BlenderService.exposed_include_points, config.PointsConfig),
         (service.BlenderService.exposed_eevee_settings, config.EeveeConfig),
-        (service.BlenderService.exposed_include_thermal, config.ThermalConfig),
     ],
 )
 def test_output_configs(func, conf):

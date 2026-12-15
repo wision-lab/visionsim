@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from visionsim.types import EXR_CODECS, FILE_FORMATS, RENDER_ENGINES, MemSize
 from visionsim.utils.config_file import ConfigIO
@@ -323,6 +323,13 @@ class ThermalConfig:
         if self.atlas_texel_soft_max < 1:
             raise ValueError("thermal atlas budget must be positive")
 
+    def output_kwargs(self) -> dict[str, Any]:
+        """Return the subset of fields consumed by ``exposed_include_thermal``."""
+        return {
+            name: getattr(self, name)
+            for name in ("radiance", "preview", "exr_codec", "bit_depth", "assignments", "radiance_scale")
+        }
+
 
 @dataclass
 class RenderConfig(ConfigIO):
@@ -440,19 +447,9 @@ class RenderConfig(ConfigIO):
         config = deepcopy(self)
 
         if config.include_all:
-            config.include_composites = True
-            config.include_frames = True
-            config.include_depths = True
-            config.include_normals = True
-            config.include_flows = True
-            config.include_segmentations = True
-            config.include_materials = True
-            config.include_diffuse_pass = True
-            config.include_specular_pass = True
-            config.include_transmission_pass = True
-            config.include_emission_pass = True
-            config.include_points = True
-            config.include_thermal = True
+            for include_field in fields(config):
+                if include_field.name.startswith("include_") and include_field.name != "include_all":
+                    setattr(config, include_field.name, True)
 
         config.depths.preview &= config.previews
         config.normals.preview &= config.previews
