@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
 from visionsim.dataset import Dataset
@@ -55,6 +56,12 @@ def test_eevee_layout(eevee_dataset, gt_type):
 def test_eevee_exr_shapes(eevee_dataset, subdir, shape, auto_collapse):
     for file in (eevee_dataset / subdir).glob("**/*.exr"):
         assert Dataset.load_data(file, auto_collapse=auto_collapse).shape == shape
+
+
+def test_eevee_emission_pass_carries_light(eevee_dataset):
+    files = list((eevee_dataset / "emission").rglob("*.exr"))
+    assert files, "emission output is missing"
+    assert any(np.any(Dataset.load_data(path) != 0) for path in files), "emission is all black"
 
 
 def test_eevee_explicit_ids_raise_on_client(tmp_path, executable):

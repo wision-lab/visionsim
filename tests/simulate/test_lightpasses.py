@@ -22,7 +22,7 @@ def test_transmission_and_emission_passes_carry_light(tmp_path, executable):
         client.include_transmission_pass(denoise=False)
         client.render_current_frame()
 
-    for subdir in ("emission", "transmission/color"):
+    for subdir in ("emission", "transmission/direct", "transmission/indirect", "transmission/color"):
         files = list((tmp_path / subdir).rglob("*.exr"))
         assert files, f"{subdir} output is missing"
         assert any(np.any(Dataset.load_data(path) != 0) for path in files), f"{subdir} is all black"
