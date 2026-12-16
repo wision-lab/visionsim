@@ -173,8 +173,8 @@ Annotations and ground truth
 ----------------------------
 
 EEVEE supports frames, depth, normal, flow, point maps and diffuse/specular light passes.
-It does not support segmentation or material index passes; explicit requests fail and
-``--config.include-all`` skips them with a warning. Its light passes are
+It does not support segmentation or material index passes, or separate transmission passes;
+explicit requests fail and ``--config.include-all`` skips them with a warning. Its light passes are
 ``diffuse/light`` and ``specular/light`` rather than the Cycles direct/indirect split.
 Denoising is Cycles-only, and thermal rendering uses a Cycles bake before returning to
 EEVEE.

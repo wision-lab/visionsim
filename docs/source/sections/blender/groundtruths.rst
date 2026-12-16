@@ -25,9 +25,9 @@ Many types of ground truth annotations can be generated, some during the main re
 
    All outputs are available with CYCLES. EEVEE Next requires Blender 4.2 or newer and
    supports frames, depths, normals, flows, points, and diffuse/specular/emission light passes.
-   EEVEE does not provide segmentation or material index passes; explicit requests fail and
-   ``include_all`` skips them. It also has no indirect or transmission passes, and denoising
-   is Cycles-only.
+   EEVEE does not provide segmentation or material index passes, or separate transmission passes;
+   explicit requests fail and ``include_all`` skips them. It also has no separate indirect passes,
+   and denoising is Cycles-only.
 
    Select the engine with ``--config.engine CYCLES`` or ``--config.engine EEVEE``. The
    default inherits the blend file. Legacy EEVEE scenes on Blender 3.6--4.1 are unsupported
@@ -180,7 +180,7 @@ For CYCLES:
 - **Transmission Indirect:** Light transmitted after bouncing off other surfaces.
 - **Transmission Color:** The color of the transmission.
 
-EEVEE folds transmission into its specular passes and has no separate transmission passes. Requesting them logs a warning and writes nothing.
+EEVEE folds transmission into its specular passes and has no separate transmission passes. Explicit requests fail, and ``include_all`` skips them.
 
 See :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>` and the `Blender documentation <https://docs.blender.org/manual/en/latest/render/layers/passes.html#light>`_ for more.
 

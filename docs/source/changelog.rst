@@ -23,7 +23,7 @@ Added
   and why EEVEE output differs from Cycles.
 - Cycles transmission light passes via ``--config.include-transmission-pass``, written to
   ``transmission/direct``, ``transmission/indirect`` and ``transmission/color``. EEVEE has
-  no transmission passes and logs a warning.
+  no transmission passes; explicit requests fail and ``include_all`` skips them.
 - Emission light pass via ``--config.include-emission-pass``, written to ``emission`` for
   both Cycles and EEVEE.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of

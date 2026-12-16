@@ -81,7 +81,7 @@ def test_eevee_explicit_ids_raise(tmp_path):
         _prepare_render_job(client, Path("scene.blend"), tmp_path, config)
 
 
-def test_eevee_include_all_skips_ids(tmp_path):
+def test_eevee_include_all_skips_unsupported_passes(tmp_path):
     client = MagicMock()
     client.set_engine.return_value = "EEVEE"
     config = RenderConfig(engine="EEVEE", include_all=True)
@@ -90,6 +90,17 @@ def test_eevee_include_all_skips_ids(tmp_path):
 
     client.include_segmentations.assert_not_called()
     client.include_materials.assert_not_called()
+    client.include_transmission_pass.assert_not_called()
+
+
+@pytest.mark.parametrize("include_all", [False, True])
+def test_eevee_explicit_transmission_raises(tmp_path, include_all):
+    client = MagicMock()
+    client.set_engine.return_value = "EEVEE"
+    config = RenderConfig(engine="EEVEE", include_all=include_all, include_transmission_pass=True)
+
+    with pytest.raises(RuntimeError, match="EEVEE does not support"):
+        _prepare_render_job(client, Path("scene.blend"), tmp_path, config)
 
 
 def test_eevee_explicit_ids_with_include_all_raise(tmp_path):

@@ -92,16 +92,17 @@ def test_skipped_render_does_not_apply_transient_frame(monkeypatch):
     assert applied == []
 
 
-def test_unsupported_light_pass_warns():
+def test_eevee_transmission_light_pass_raises():
     service = SimpleNamespace(
         log=MagicMock(),
         scene=SimpleNamespace(render=SimpleNamespace(engine="BLENDER_EEVEE")),
         _include_output=MagicMock(),
     )
 
-    BlenderService._include_light_passes(service, "EEVEE", "transmission", "OPEN_EXR", "RGB", "DWAA", 32, True)
+    with pytest.raises(RuntimeError, match="EEVEE does not support transmission"):
+        BlenderService._include_light_passes(service, "EEVEE", "transmission", "OPEN_EXR", "RGB", "DWAA", 32, True)
 
-    service.log.warning.assert_called_once()
+    service.log.warning.assert_not_called()
     service._include_output.assert_not_called()
 
 

@@ -75,6 +75,7 @@ def _prepare_render_job(
     """
     raw_include_all = config.include_all
     raw_ids = config.include_segmentations or config.include_materials
+    raw_transmission = config.include_transmission_pass
     config = config.resolved()
     _prepare_render(client, blend_file, root, config)
 
@@ -84,12 +85,13 @@ def _prepare_render_job(
         logger.warning("Clients resolved to different render engines: %s.", ", ".join(engines))
 
     if "EEVEE" in engines:
-        if raw_ids:
-            raise RuntimeError("EEVEE does not support segmentation or material maps; use Cycles.")
+        if raw_ids or raw_transmission:
+            raise RuntimeError("EEVEE does not support segmentation, material, or transmission maps; use Cycles.")
         if raw_include_all:
-            logger.warning("EEVEE does not support segmentation or material maps; skipping them.")
+            logger.warning("EEVEE does not support segmentation, material, or transmission maps; skipping them.")
             config.include_segmentations = False
             config.include_materials = False
+            config.include_transmission_pass = False
 
     _log_config(config, "Resolved configuration")
     client.cycles_settings(**asdict(config.cycles), use_cpu=True)

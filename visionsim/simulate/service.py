@@ -401,6 +401,8 @@ class BlenderService(rpyc.Service):
     ) -> None:
         specs = _LIGHT_PASSES[name].get(family) if family else None
         if specs is None:
+            if family == "EEVEE":
+                raise RuntimeError(f"EEVEE does not support {name} passes; use Cycles.")
             self.log.warning(f"{name.capitalize()} passes are not supported for engine {self.scene.render.engine}")
             return
 
@@ -1201,7 +1203,7 @@ class BlenderService(rpyc.Service):
         """Sets up Blender compositor to include transmission light passes for rendered images.
 
         For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
-        EEVEE has no transmission passes and logs a warning.
+        EEVEE has no transmission passes; requesting them raises an error.
 
         Note:
             When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
