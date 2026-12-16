@@ -14,8 +14,8 @@ Added
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
 - EEVEE Next support via ``--config.engine EEVEE``, including frames, depth, normal, flow,
-  point maps, diffuse/specular light passes, and thermal rendering after the Cycles bake.
-  Segmentation and material maps remain Cycles-only.
+  point maps, diffuse/specular/emission light passes, and thermal rendering after the Cycles
+  bake. Segmentation and material maps remain Cycles-only, as do transmission light passes.
 - Warnings when EEVEE falls back to a software renderer or Cycles falls back to CPU.
 - ``eevee.use_taa`` makes EEVEE temporal reprojection opt-in. It stays off by
   default so frame order and job partitioning do not change output.

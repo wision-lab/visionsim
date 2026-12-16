@@ -172,12 +172,12 @@ materials. Post-denoise EEVEE output when noise remains.
 Annotations and ground truth
 ----------------------------
 
-EEVEE supports frames, depth, normal, flow, point maps and diffuse/specular light passes.
+EEVEE supports frames, depth, normal, flow, point maps and diffuse/specular/emission light passes.
 It does not support segmentation or material index passes, or separate transmission passes;
-explicit requests fail and ``--config.include-all`` skips them with a warning. Its light passes are
-``diffuse/light`` and ``specular/light`` rather than the Cycles direct/indirect split.
-Denoising is Cycles-only, and thermal rendering uses a Cycles bake before returning to
-EEVEE.
+explicit requests fail and ``--config.include-all`` skips them with a warning. Its diffuse/specular
+passes are ``diffuse/light`` and ``specular/light`` rather than the Cycles direct/indirect split,
+and emission is written to ``emission``. Denoising is Cycles-only, and thermal rendering uses a
+Cycles bake before returning to EEVEE.
 
 Do not mix EEVEE and Cycles frames in one dataset. Their depth, normal and point passes
 are close on visible surfaces but differ at edges and background. Flow and lighting
