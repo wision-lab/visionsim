@@ -125,27 +125,24 @@ class _LightPassConfig:
 
 
 @dataclass
-class DiffusePassConfig(_LightPassConfig):
+class _DenoisedLightPassConfig(_LightPassConfig):
+    denoise: bool = True
+    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
+
+
+@dataclass
+class DiffusePassConfig(_DenoisedLightPassConfig):
     """For more information see :meth:`include_diffuse_pass <visionsim.simulate.service.BlenderService.exposed_include_diffuse_pass>`."""
 
-    denoise: bool = True
-    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
-
 
 @dataclass
-class SpecularPassConfig(_LightPassConfig):
+class SpecularPassConfig(_DenoisedLightPassConfig):
     """For more information see :meth:`include_specular_pass <visionsim.simulate.service.BlenderService.exposed_include_specular_pass>`."""
 
-    denoise: bool = True
-    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
-
 
 @dataclass
-class TransmissionPassConfig(_LightPassConfig):
+class TransmissionPassConfig(_DenoisedLightPassConfig):
     """For more information see :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>`."""
-
-    denoise: bool = True
-    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
 
 
 @dataclass
