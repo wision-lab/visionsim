@@ -48,55 +48,159 @@ By default the direct and indirect passes are denoised individually as they are 
 The passes
 ----------
 
-Here, each pass is tone-mapped independently, so these show the structure each one carries rather than how bright it is relative to the others:
+Here, each pass is tone-mapped independently, so these show the structure each one carries rather than how bright it is relative to the others. Switch between the Cycles and EEVEE tabs to compare their pass layouts: Cycles splits diffuse and glossy light into direct, indirect and color passes, while EEVEE provides one light pass and one color pass for each and no transmission passes.
 
-.. grid:: 3
-    :gutter: 2
+.. note::
 
-    .. grid-item::
+   The transmission passes need real glass shaders rather than fake glass, which leaves them empty or nearly black.
 
-        .. figure:: ../_static/blender/light-passes/diffuse-direct.webp
+.. tab-set::
 
-            Diffuse Direct
+    .. tab-item:: Cycles
+        :selected:
 
-    .. grid-item::
+        .. tab-set::
 
-        .. figure:: ../_static/blender/light-passes/diffuse-indirect.webp
+            .. tab-item:: Diffuse
+                :selected:
 
-            Diffuse Indirect
+                .. grid:: 3
+                    :gutter: 2
 
-    .. grid-item::
+                    .. grid-item::
 
-        .. figure:: ../_static/blender/light-passes/diffuse-color.webp
+                        .. figure:: ../_static/blender/light-passes/diffuse-direct.webp
 
-            Diffuse Color
+                            Diffuse Direct
 
-    .. grid-item::
+                    .. grid-item::
 
-        .. figure:: ../_static/blender/light-passes/specular-direct.webp
+                        .. figure:: ../_static/blender/light-passes/diffuse-indirect.webp
 
-            Glossy Direct
+                            Diffuse Indirect
 
-    .. grid-item::
+                    .. grid-item::
 
-        .. figure:: ../_static/blender/light-passes/specular-indirect.webp
+                        .. figure:: ../_static/blender/light-passes/diffuse-color.webp
 
-            Glossy Indirect
+                            Diffuse Color
 
-    .. grid-item::
+            .. tab-item:: Glossy
 
-        .. figure:: ../_static/blender/light-passes/specular-color.webp
+                .. grid:: 3
+                    :gutter: 2
 
-            Glossy Color
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/specular-direct.webp
+
+                            Glossy Direct
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/specular-indirect.webp
+
+                            Glossy Indirect
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/specular-color.webp
+
+                            Glossy Color
+
+            .. tab-item:: Transmission
+
+                .. grid:: 3
+                    :gutter: 2
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/transmission-direct.webp
+
+                            Transmission Direct
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/transmission-indirect.webp
+
+                            Transmission Indirect
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/transmission-color.webp
+
+                            Transmission Color
+
+            .. tab-item:: Emission
+
+                .. figure:: ../_static/blender/light-passes/emission.webp
+                   :align: center
+
+                   Emission
+
+            .. tab-item:: Combined
+
+                .. figure:: ../_static/blender/light-passes/combined.webp
+                   :align: center
+
+                   Combined Cycles render
+
+    .. tab-item:: EEVEE
+
+        .. tab-set::
+
+            .. tab-item:: Diffuse
+                :selected:
+
+                .. grid:: 2
+                    :gutter: 2
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/eevee-diffuse-light.webp
+
+                            Diffuse Light
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/eevee-diffuse-color.webp
+
+                            Diffuse Color
+
+            .. tab-item:: Glossy
+
+                .. grid:: 2
+                    :gutter: 2
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/eevee-specular-light.webp
+
+                            Glossy Light
+
+                    .. grid-item::
+
+                        .. figure:: ../_static/blender/light-passes/eevee-specular-color.webp
+
+                            Glossy Color
+
+            .. tab-item:: Emission
+
+                .. figure:: ../_static/blender/light-passes/eevee-emission.webp
+                   :align: center
+
+                   Emission
+
+            .. tab-item:: Combined
+
+                .. figure:: ../_static/blender/light-passes/combined-eevee.webp
+                   :align: center
+
+                   Combined EEVEE render
 
 |
 
-Diffuse Direct is the light reaching surfaces straight from a source, and Diffuse Indirect is what has bounced off something else first. Their sum has no surface color in it at all: Diffuse Color supplies that, which is why it reads as a flat, unlit albedo map. The glossy passes follow the same split for reflections, and specular highlights are what the direct and indirect glossy passes isolate. Together these are combined to give you the final render:
-
-.. figure:: ../_static/blender/light-passes/combined.webp
-   :align: center
-
-   Combined
+Diffuse Direct is the light reaching surfaces straight from a source, and Diffuse Indirect is what has bounced off something else first. Their sum has no surface color in it at all: Diffuse Color supplies that, which is why it reads as a flat, unlit albedo map. The glossy passes follow the same split for reflections, and specular highlights are what the direct and indirect glossy passes isolate. The transmission passes apply that split to light passing through transparent or refractive surfaces, while Emission captures light emitted by surfaces. Together these combine into the final render in each engine's Combined tab.
 
 |
 
@@ -145,3 +249,4 @@ They are also unavailable from :doc:`blender.render-playblast <playblast>`. The 
 
     - :doc:`../sections/blender/groundtruths` for the reference on each pass.
     - :doc:`hdr` for EXR/HDR output.
+    - :doc:`eevee` for preparing scenes for EEVEE, including its lighting and reflection differences.
