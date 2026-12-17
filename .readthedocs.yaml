@@ -16,7 +16,11 @@ build:
       # Force torch to use CPU
       - pip install torch --index-url https://download.pytorch.org/whl/cpu 
       - pip install . --group docs
+    pre_build:
+      # The API pages are committed; regenerate them so published docs never lag the code.
+      - python -m invoke apidocs
 
 # Build documentation in the "docs/" directory with Sphinx
 sphinx:
    configuration: docs/source/conf.py
+   fail_on_warning: true

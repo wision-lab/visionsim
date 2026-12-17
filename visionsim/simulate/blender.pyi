@@ -247,14 +247,18 @@ class BlenderService(rpyc.Service):
     _initialized: bool
     _keyframe_scale: float
     _warned_no_outputs: bool
+    _pano_conversion_warned: bool
     _outputs: dict[str, Any]
     _camera: bpy.types.Camera | None
+    _expected_camera_type: tuple[str, str | None] | None
     _thermal_radiance: dict[str, Any] | None
     _thermal_assignment: Any | None
     _loaded_persistent_data: bool | None
     _persistent_data_before_thermal: bool | None
     _thermal_atlas_plan: Any | None
     _thermal_temp_range: tuple[float, float] | None
+    _thermal_transient: dict | None
+    _thermal_cache_root: Path | None
 
     def __init__(self) -> None:
         """Initialize render service.
@@ -796,6 +800,10 @@ class BlenderService(rpyc.Service):
     ) -> tuple[dict, Any, Path]:
         """Build the requested sampling plan and solve a fixed scene snapshot."""
 
+    @staticmethod
+    def _thermal_atlas_reader_is_managed(material: Any, node: Any) -> bool:
+        """Allow replacement only for thermal readers, never ordinary RGB paths."""
+
     def _thermal_load_pack_atlas_image(self, atlas_path: Path) -> None:
         """Load the EXR :func:`adapter.write_atlas` wrote and (re)register it as the
         ``HeatSim_Temperature_Atlas`` Blender image, packed so the shader (built right
@@ -831,6 +839,14 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Solve a fixed thermal field, write attributes or atlas, and set up the AOV."""
 
@@ -860,12 +876,17 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
-        """Solve and cache a fixed thermal field without adding render outputs.
-
-        Render-output parameters (``radiance``, ``preview``, ``radiance_scale``, ``exr_codec``,
-        ``bit_depth``) are accepted so ``ThermalConfig`` can be splatted in directly, and ignored.
-        """
+        """Solve and cache a fixed thermal field without render outputs, ignoring the render-output
+        parameters it accepts for symmetry with :class:`ThermalConfig`."""
 
     @require_initialized_service
     def exposed_include_thermal(
@@ -893,6 +914,14 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
 
@@ -905,6 +934,15 @@ class BlenderService(rpyc.Service):
     @require_initialized_service
     def exposed_heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
+
+    @require_initialized_service
+    def exposed_prepare_transient(
+        self, config: dict[str, Any], trajectory: str | None = None, render_outputs: bool = True
+    ) -> str:
+        """Precompute animated heat once, or attach a completed trajectory for another render worker."""
+
+    def _apply_transient_frame(self) -> None:
+        """Playback only: rendering the same frame twice never advances heat."""
 
     @require_initialized_service
     def exposed_load_addons(self, *addons: str) -> None:
@@ -931,6 +969,17 @@ class BlenderService(rpyc.Service):
 
         Raises:
             ValueError: raised if the resolution is not understood, or if a dimension is not positive.
+        """
+
+    @require_initialized_service
+    def exposed_set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
         """
 
     @require_initialized_service
@@ -1034,6 +1083,18 @@ class BlenderService(rpyc.Service):
         Args:
             frame_number (int): index of frame to skip to.
         """
+
+    def _camera_type_signature(self) -> tuple[str, str | None]:
+        """Return the active camera type and, for panoramas, its projection type."""
+
+    def _require_camera_type_constant(self) -> None:
+        """Reject changes to the camera type or panorama projection mid-render."""
+
+    def _require_panorama_engine(self) -> None:
+        """Reject engines that cannot render panoramic cameras."""
+
+    def _fisheye_camera_info(self) -> dict[str, Any]:
+        """Return intrinsics for a polynomial fisheye panorama camera."""
 
     @require_initialized_service
     def exposed_camera_info(self) -> dict[str, Any]:
@@ -1784,6 +1845,14 @@ class BlenderClient:
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Solve a fixed thermal field, write attributes or atlas, and set up the AOV."""
 
@@ -1813,12 +1882,17 @@ class BlenderClient:
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
-        """Solve and cache a fixed thermal field without adding render outputs.
-
-        Render-output parameters (``radiance``, ``preview``, ``radiance_scale``, ``exr_codec``,
-        ``bit_depth``) are accepted so ``ThermalConfig`` can be splatted in directly, and ignored.
-        """
+        """Solve and cache a fixed thermal field without render outputs, ignoring the render-output
+        parameters it accepts for symmetry with :class:`ThermalConfig`."""
 
     @type_check_only
     def include_thermal(
@@ -1846,6 +1920,14 @@ class BlenderClient:
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
 
@@ -1856,6 +1938,12 @@ class BlenderClient:
     @type_check_only
     def heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
+
+    @type_check_only
+    def prepare_transient(
+        self, config: dict[str, Any], trajectory: str | None = None, render_outputs: bool = True
+    ) -> str:
+        """Precompute animated heat once, or attach a completed trajectory for another render worker."""
 
     @type_check_only
     def load_addons(self, *addons: str) -> None:
@@ -1882,6 +1970,17 @@ class BlenderClient:
 
         Raises:
             ValueError: raised if the resolution is not understood, or if a dimension is not positive.
+        """
+
+    @type_check_only
+    def set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
         """
 
     @type_check_only
@@ -2794,6 +2893,14 @@ class BlenderClients(tuple):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Solve a fixed thermal field, write attributes or atlas, and set up the AOV."""
 
@@ -2823,12 +2930,17 @@ class BlenderClients(tuple):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
-        """Solve and cache a fixed thermal field without adding render outputs.
-
-        Render-output parameters (``radiance``, ``preview``, ``radiance_scale``, ``exr_codec``,
-        ``bit_depth``) are accepted so ``ThermalConfig`` can be splatted in directly, and ignored.
-        """
+        """Solve and cache a fixed thermal field without render outputs, ignoring the render-output
+        parameters it accepts for symmetry with :class:`ThermalConfig`."""
 
     @type_check_only
     def include_thermal(
@@ -2856,6 +2968,14 @@ class BlenderClients(tuple):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
 
@@ -2866,6 +2986,12 @@ class BlenderClients(tuple):
     @type_check_only
     def heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
+
+    @type_check_only
+    def prepare_transient(
+        self, config: dict[str, Any], trajectory: str | None = None, render_outputs: bool = True
+    ) -> tuple[str,]:
+        """Precompute animated heat once, or attach a completed trajectory for another render worker."""
 
     @type_check_only
     def load_addons(self, *addons: str) -> None:
@@ -2892,6 +3018,17 @@ class BlenderClients(tuple):
 
         Raises:
             ValueError: raised if the resolution is not understood, or if a dimension is not positive.
+        """
+
+    @type_check_only
+    def set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
         """
 
     @type_check_only

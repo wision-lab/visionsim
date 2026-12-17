@@ -44,6 +44,14 @@ visionsim.cli.interpolate module
    :show-inheritance:
    :undoc-members:
 
+visionsim.cli.thermal module
+----------------------------
+
+.. automodule:: visionsim.cli.thermal
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 visionsim.cli.transforms module
 -------------------------------
 

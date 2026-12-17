@@ -108,6 +108,14 @@ visionsim.simulate.heatsim.thermal\_shader module
    :show-inheritance:
    :undoc-members:
 
+visionsim.simulate.heatsim.transient module
+-------------------------------------------
+
+.. automodule:: visionsim.simulate.heatsim.transient
+   :members:
+   :show-inheritance:
+   :undoc-members:
+
 visionsim.simulate.heatsim.uv\_utils module
 -------------------------------------------
 

@@ -57,6 +57,12 @@ class Camera(BaseModel):
     """second tangential distortion parameter, used by [OPENCV]"""
     fps: float | None = None
     """framerate of camera"""
+    provenance: dict[str, Any] | None = None
+    """raw source camera parameters and fit diagnostics; descriptive only, excluded from the camera hash"""
+
+    def __hash__(self) -> int:
+        """Hash the camera fields that define camera identity, excluding provenance and extras."""
+        return hash(tuple(getattr(self, name) for name in Camera.model_fields if name != "provenance"))
 
 
 class Data(BaseModel):

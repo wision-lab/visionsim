@@ -81,6 +81,12 @@ import rpyc.utils.registry  # type: ignore
 import rpyc.utils.server  # type: ignore
 from peewee import SqliteDatabase
 
+from visionsim.camera import (
+    _fisheye_sensor_dimensions,
+    _fit_opencv_fisheye,
+    _fit_opencv_fisheye_from_mapping,
+    perspective_intrinsics,
+)
 from visionsim.simulate.schema import _DEFAULT_PRAGMAS, _MODELS, _Camera, _Data, _Frame
 
 # Enable server-side logging
@@ -561,8 +567,10 @@ class BlenderService(rpyc.Service):
         self._initialized: bool = False
         self._keyframe_scale: float = 1.0
         self._warned_no_outputs: bool = False
+        self._pano_conversion_warned: bool = False
         self._outputs: dict[str, Any] = {}
         self._camera: bpy.types.Camera | None = None
+        self._expected_camera_type: tuple[str, str | None] | None = None
         self._thermal_radiance: dict[str, Any] | None = None
         self._thermal_assignment: Any | None = None
         self._loaded_persistent_data: bool | None = None
@@ -573,6 +581,8 @@ class BlenderService(rpyc.Service):
         # (tmin, tmax) preview colormap span from the most recent exposed_prepare_thermal
         # call, read back by the separate exposed_include_thermal call; None until then.
         self._thermal_temp_range: tuple[float, float] | None = None
+        self._thermal_transient: dict | None = None
+        self._thermal_cache_root: Path | None = None
 
     def _clear_cached_properties(self) -> None:
         # Based on: https://stackoverflow.com/a/71579485
@@ -613,14 +623,18 @@ class BlenderService(rpyc.Service):
         self._initialized = False
         self._keyframe_scale = 1.0
         self._warned_no_outputs = False
+        self._pano_conversion_warned = False
         self._outputs = {}
         self._camera = None
+        self._expected_camera_type = None
         self._thermal_radiance = None
         self._thermal_assignment = None
         self._loaded_persistent_data = None
         self._persistent_data_before_thermal = None
         self._thermal_atlas_plan = None
         self._thermal_temp_range = None
+        self._thermal_transient = None
+        self._thermal_cache_root = None
 
     def register_output_type(
         self,
@@ -739,6 +753,11 @@ class BlenderService(rpyc.Service):
             # file_output_node(preview=True) forces "Raw"; override it (e.g. to
             # "Standard") when the compositor output must be display-encoded.
             node.format.view_settings.view_transform = preview_view_transform
+            if preview_view_transform == "Standard":
+                # Standard display encoding needs neutral grading; Raw preview
+                # defaults include gamma=0, which is invalid for OpenColorIO.
+                node.format.view_settings.gamma = 1.0
+                node.format.view_settings.exposure = 0.0
 
         if c is None:
             c = COLOR_MODE_CHANNELS.get(color_mode.upper())
@@ -897,7 +916,6 @@ class BlenderService(rpyc.Service):
 
         # Set default render settings
         self.scene.render.use_persistent_data = True
-        self.scene.render.film_transparent = False
 
         # Warn if extra file output pipelines are found
         for n in getattr(self.tree, "nodes", []):
@@ -906,6 +924,9 @@ class BlenderService(rpyc.Service):
 
         # Catalogue any animations that are already disabled, otherwise
         self._disabled_fcurves: set[bpy.types.Action] = {fcurve for fcurve in self.exposed_iter_fcurves() if fcurve.mute}
+
+        if any(obj.type == "CAMERA" for obj in self.scene.objects):
+            self._expected_camera_type = self._camera_type_signature()
 
     @require_initialized_service
     def exposed_iter_fcurves(self, actions: list[bpy.types.Action] | None = None) -> Iterator[bpy.types.FCurve]:
@@ -1676,7 +1697,7 @@ class BlenderService(rpyc.Service):
                 len(scene_assignment.materials),
                 assignment_path,
             )
-        cache_root = Path(str(self.blend_file) + ".heatsim")
+        cache_root = self._thermal_cache_root or Path(str(self.blend_file) + ".heatsim")
         return defaults, solver_cfg, cache_root, scene_assignment
 
     def _thermal_solve(
@@ -1859,9 +1880,26 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Solve a fixed thermal field, write attributes or atlas, and set up the AOV."""
+        if mode == "TRANSIENT":
+            options = {k: v for k, v in locals().items() if k in ThermalConfig.__dataclass_fields__}
+            self.exposed_prepare_transient(options, render_outputs=True)
+            return
+        if cache_root is not None:
+            self._thermal_cache_root = Path(str(cache_root))
+
         from visionsim.simulate.heatsim import adapter, thermal_shader
+
+        self._thermal_transient = None
 
         if self._thermal_atlas_plan is not None:
             from visionsim.simulate.heatsim.geometry import release_meshes
@@ -1970,9 +2008,24 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Solve and cache a fixed thermal field without render outputs, ignoring the render-output
         parameters it accepts for symmetry with :class:`ThermalConfig`."""
+        if mode == "TRANSIENT":
+            options = {k: v for k, v in locals().items() if k in ThermalConfig.__dataclass_fields__}
+            self.exposed_prepare_transient(options, render_outputs=False)
+            return
+        if cache_root is not None:
+            self._thermal_cache_root = Path(str(cache_root))
+
         _, atlas_plan, _ = self._thermal_solve(
             initial_temperature_K=initial_temperature_K,
             thermal_diffusivity_mm2_s=thermal_diffusivity_mm2_s,
@@ -2024,6 +2077,14 @@ class BlenderService(rpyc.Service):
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
+        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
+        substeps_per_frame: int = 1,
+        laplacian_update_every_steps: int = 1,
+        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
+        irradiance_bake_every_n_frames: int = 1,
+        simulation_start_frame: int | None = None,
+        simulation_end_frame: int | None = None,
+        cache_root: str | None = None,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
         # Temperature ground-truth output (Kelvin), driven by the "temperature" AOV
@@ -2113,13 +2174,124 @@ class BlenderService(rpyc.Service):
     def exposed_configure_thermal(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and prepare both thermal outputs."""
         values = self._thermal_values(config)
+        from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
+
+        if values["mode"] == "TRANSIENT":
+            self.exposed_prepare_transient(values)
+            return
+        self._thermal_cache_root = Path(str(values["cache_root"])) if values["cache_root"] is not None else None
+        values = {k: v for k, v in values.items() if k not in TRANSIENT_FIELDS}
         self.exposed_prepare_thermal(**values)
         self.exposed_include_thermal(**values)
 
     @require_initialized_service
     def exposed_heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
-        self.exposed_heatsim_solve(**self._thermal_values(config))
+        from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
+
+        values = self._thermal_values(config)
+        if values["mode"] == "TRANSIENT":
+            self.exposed_prepare_transient(values, render_outputs=False)
+            return
+        self._thermal_cache_root = Path(str(values["cache_root"])) if values["cache_root"] is not None else None
+        self.exposed_heatsim_solve(**{k: v for k, v in values.items() if k not in TRANSIENT_FIELDS})
+
+    @require_initialized_service
+    def exposed_prepare_transient(
+        self, config: dict[str, Any], trajectory: str | None = None, render_outputs: bool = True
+    ) -> str:
+        """Precompute animated heat once, or attach a completed trajectory for another render worker."""
+        from visionsim.simulate.heatsim import adapter, cache, thermal_shader, transient
+        from visionsim.simulate.heatsim.geometry import release_meshes
+
+        values = self._thermal_values(config)
+        cfg = ThermalConfig(**values)
+        if cfg.mode != "TRANSIENT":
+            raise ValueError("prepare_transient requires thermal.mode=TRANSIENT")
+        if self._thermal_atlas_plan is not None:
+            release_meshes(self._thermal_atlas_plan.meshes)
+        self._thermal_atlas_plan = None
+        self._thermal_transient = None
+        self._thermal_cache_root = Path(str(cfg.cache_root)) if cfg.cache_root is not None else None
+        defaults, solver_cfg, cache_root, assignment = self._thermal_config(
+            **{
+                k: values[k]
+                for k in (
+                    "initial_temperature_K",
+                    "thermal_diffusivity_mm2_s",
+                    "density_kg_m3",
+                    "specific_heat_J_kgK",
+                    "emissivity",
+                    "irradiance_scale",
+                    "sim_time_s",
+                    "timestep_s",
+                    "bake_samples",
+                    "irradiance_texture_size",
+                    "device",
+                    "assignments",
+                )
+            }
+        )
+        identity = {
+            "blend": str(self.blend_file),
+            "source": cache.file_digest(Path(str(self.blend_file))),
+            "keyframe_scale": self._keyframe_scale,
+            "cache_root": str(cache_root),
+            "assignment": None if assignment is None else assignment.digest,
+        }
+        plan, session = transient.prepare(self.scene, cfg, defaults, solver_cfg, assignment, identity, trajectory)
+        self._thermal_atlas_plan = plan
+        self._thermal_assignment = assignment
+        self._thermal_transient = {**session, "defaults": defaults}
+        self.log.info("thermal transient trajectory: %s", session["root"])
+        self._thermal_temp_range = tuple(session["manifest"]["preview_range"])
+        if render_outputs:
+            if self.scene.render.use_persistent_data:
+                self._persistent_data_before_thermal = self._loaded_persistent_data
+                self.scene.render.use_persistent_data = False
+            original_frame, original_subframe = self.scene.frame_current, self.scene.frame_subframe
+            try:
+                self.scene.frame_set(session["manifest"]["frame_start"])
+                self._apply_transient_frame()
+                with adapter.use_atlas_geometry(self.scene, plan):
+                    thermal_shader.setup_temperature_aov(self.scene, self.view_layer)
+                self.exposed_include_thermal(**{k: v for k, v in values.items() if k not in transient.TRANSIENT_FIELDS})
+            finally:
+                self.scene.frame_set(original_frame, subframe=original_subframe)
+        return str(session["root"])
+
+    def _apply_transient_frame(self) -> None:
+        """Playback only: rendering the same frame twice never advances heat."""
+        from visionsim.simulate.heatsim import adapter, thermal_shader, transient
+
+        session = self._thermal_transient
+        if session is None:
+            return
+        if self.scene.frame_subframe != 0:
+            raise ValueError("Thermal playback requires a saved integer animation frame")
+        history = transient.read_frame(session, self.scene.frame_current)
+        plan = self._thermal_atlas_plan
+        adapter.refresh_atlas_geometry(self.scene, plan)
+        with adapter.use_atlas_geometry(self.scene, plan):
+            defaults = session["defaults"]
+            thermal_shader.stamp_default_temperatures(self.scene, default_K=defaults["initial_temperature_K"])
+            adapter.write_frame_attributes(
+                self.scene, history, 0, defaults, assignment=self._thermal_assignment, atlas_plan=plan
+            )
+            if plan.texels:
+                if "atlas_root" not in session:
+                    import tempfile
+
+                    session["atlas_root"] = Path(tempfile.mkdtemp(prefix="playback-", dir=session["root"]))
+                path = adapter.write_atlas(
+                    history,
+                    plan,
+                    session["atlas_root"],
+                    defaults=defaults,
+                    assignment=self._thermal_assignment,
+                    timestep=0,
+                )
+                self._thermal_load_pack_atlas_image(path)
 
     @require_initialized_service
     def exposed_load_addons(self, *addons: str) -> None:
@@ -2169,6 +2341,18 @@ class BlenderService(rpyc.Service):
         if resolution_percentage <= 0:
             raise ValueError(f"`resolution_percentage` must be positive, got {resolution_percentage}.")
         self.scene.render.resolution_percentage = int(resolution_percentage)
+
+    @require_initialized_service
+    def exposed_set_film_transparent(self, enabled: bool) -> None:
+        """Enable or disable transparent film.
+
+        With transparent film, the background has zero alpha, which is useful for
+        comparing rendered geometry independently of shading.
+
+        Args:
+            enabled (bool): Whether to enable transparent film.
+        """
+        self.scene.render.film_transparent = enabled
 
     @require_initialized_service
     def exposed_use_motion_blur(self, enable: bool) -> None:
@@ -2403,6 +2587,199 @@ class BlenderService(rpyc.Service):
         """
         self.scene.frame_set(frame_number)
 
+    def _camera_type_signature(self) -> tuple[str, str | None]:
+        """Return the active camera type and, for panoramas, its projection type."""
+        if self.camera.data.type != "PANO":
+            return self.camera.data.type, None
+        target = (
+            self.camera.data if hasattr(self.camera.data, "panorama_type") else getattr(self.camera.data, "cycles", None)
+        )
+        return "PANO", getattr(target, "panorama_type", None)
+
+    def _require_camera_type_constant(self) -> None:
+        """Reject changes to the camera type or panorama projection mid-render."""
+        signature = self._camera_type_signature()
+        if self._expected_camera_type is None:
+            self._expected_camera_type = signature
+        elif signature != self._expected_camera_type:
+            raise RuntimeError(
+                "Camera type and panorama type must remain constant; expected "
+                f"{self._expected_camera_type}, got {signature} at frame {self.scene.frame_current}."
+            )
+
+    def _require_panorama_engine(self) -> None:
+        """Reject engines that cannot render panoramic cameras."""
+        engine = self.scene.render.engine.upper()
+        if engine == "CYCLES":
+            return
+        if engine in {"BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"}:
+            if bpy.app.version < (5, 3, 0):
+                raise RuntimeError(
+                    f"EEVEE panoramic rendering requires Blender 5.3 or newer, found "
+                    f"{'.'.join(map(str, bpy.app.version))} with engine '{engine}'. Use Cycles instead."
+                )
+            return
+        raise RuntimeError(f"Panoramic cameras require Cycles or EEVEE 5.3+, got engine '{engine}'.")
+
+    def _fisheye_camera_info(self) -> dict[str, Any]:
+        """Return intrinsics for a polynomial fisheye panorama camera."""
+        self._require_panorama_engine()
+        camera = self.camera.data
+
+        def pano_attr(name: str) -> Any:
+            """Read a panorama setting from camera data or, on Blender 3.6, its Cycles settings."""
+            if hasattr(camera, name):
+                return getattr(camera, name)
+            cycles = getattr(camera, "cycles", None)
+            if cycles is not None and hasattr(cycles, name):
+                return getattr(cycles, name)
+            raise RuntimeError(f"Camera setting '{name}' is unavailable. On Blender 3.6, enable the Cycles add-on.")
+
+        panorama_type = pano_attr("panorama_type")
+        fov = float(pano_attr("fisheye_fov"))
+        percentage = self.scene.render.resolution_percentage
+        w = self.scene.render.resolution_x * percentage // 100
+        h = self.scene.render.resolution_y * percentage // 100
+        pixel_aspect_x = self.scene.render.pixel_aspect_x
+        pixel_aspect_y = self.scene.render.pixel_aspect_y
+
+        converted = panorama_type in {"FISHEYE_EQUIDISTANT", "FISHEYE_EQUISOLID"}
+        if panorama_type == "FISHEYE_LENS_POLYNOMIAL":
+            k0 = float(pano_attr("fisheye_polynomial_k0"))
+            k1 = float(pano_attr("fisheye_polynomial_k1"))
+            k2 = float(pano_attr("fisheye_polynomial_k2"))
+            k3 = float(pano_attr("fisheye_polynomial_k3"))
+            k4 = float(pano_attr("fisheye_polynomial_k4"))
+            fitted = _fit_opencv_fisheye(
+                k0=k0,
+                k1=k1,
+                k2=k2,
+                k3=k3,
+                k4=k4,
+                fov=fov,
+                sensor_width=camera.sensor_width,
+                sensor_height=camera.sensor_height,
+                sensor_fit=camera.sensor_fit,
+                width=w,
+                height=h,
+                pixel_aspect_x=pixel_aspect_x,
+                pixel_aspect_y=pixel_aspect_y,
+                shift_x=camera.shift_x,
+                shift_y=camera.shift_y,
+            )
+        elif converted:
+            fisheye_lens = float(pano_attr("fisheye_lens"))
+            eff_w, eff_h = _fisheye_sensor_dimensions(
+                sensor_width=camera.sensor_width,
+                sensor_height=camera.sensor_height,
+                sensor_fit=camera.sensor_fit,
+                width=w,
+                height=h,
+                pixel_aspect_x=pixel_aspect_x,
+                pixel_aspect_y=pixel_aspect_y,
+            )
+            if panorama_type == "FISHEYE_EQUIDISTANT":
+                # This projection ignores lens and sensor size; FOV maps linearly to the image.
+                if fov <= 0 or not np.isfinite(fov):
+                    raise ValueError(f"Field of view must be positive and finite, got {fov}.")
+                fitted = {
+                    "fl_x": w / fov,
+                    "fl_y": h / fov,
+                    "cx": (0.5 - camera.shift_x) * w,
+                    "cy": (0.5 + camera.shift_y) * h,
+                    "k1": 0.0,
+                    "k2": 0.0,
+                    "k3": 0.0,
+                    "k4": 0.0,
+                    "focal_scale": eff_w / fov,
+                    "max_error_px": 0.0,
+                }
+            else:
+                # Blender's fisheye_lens is the focal length in millimetres for equisolid.
+                if fisheye_lens <= 0 or not np.isfinite(fisheye_lens):
+                    raise RuntimeError(f"Fisheye lens focal length must be positive, got {fisheye_lens}.")
+                sensor_radius = float(np.hypot(eff_w / 2, eff_h / 2))
+                max_radius = min(sensor_radius, 2 * fisheye_lens * np.sin(fov / 4))
+                radius = np.linspace(0.0, max_radius, 1024)
+                theta = 2 * np.arcsin(radius / (2 * fisheye_lens))
+                fitted = _fit_opencv_fisheye_from_mapping(
+                    radius=radius,
+                    theta=theta,
+                    fov=fov,
+                    eff_w=eff_w,
+                    eff_h=eff_h,
+                    width=w,
+                    height=h,
+                    shift_x=camera.shift_x,
+                    shift_y=camera.shift_y,
+                )
+            if not self._pano_conversion_warned:
+                self.log.warning(
+                    f"Converting {panorama_type} panorama to an OpenCV fisheye model "
+                    f"({fitted['max_error_px']:.3f} px max error)."
+                )
+                self._pano_conversion_warned = True
+        else:
+            raise RuntimeError(f"Unsupported panorama type '{panorama_type}', expected polynomial or fisheye.")
+
+        blender_camera = {
+            "type": camera.type,
+            "panorama_type": panorama_type,
+            "sensor_width": camera.sensor_width,
+            "sensor_height": camera.sensor_height,
+            "sensor_fit": camera.sensor_fit,
+            "shift_x": camera.shift_x,
+            "shift_y": camera.shift_y,
+            "fisheye_fov": fov,
+            "width": w,
+            "height": h,
+            "resolution_percentage": self.scene.render.resolution_percentage,
+            "pixel_aspect": [pixel_aspect_x, pixel_aspect_y],
+        }
+        if converted:
+            blender_camera["fisheye_lens"] = fisheye_lens
+        else:
+            blender_camera.update(
+                {
+                    "fisheye_polynomial_k0": k0,
+                    "fisheye_polynomial_k1": k1,
+                    "fisheye_polynomial_k2": k2,
+                    "fisheye_polynomial_k3": k3,
+                    "fisheye_polynomial_k4": k4,
+                }
+            )
+        return {
+            "type": camera.type,
+            "clip_start": camera.clip_start,
+            "clip_end": camera.clip_end,
+            "sensor_width": camera.sensor_width,
+            "sensor_height": camera.sensor_height,
+            "sensor_fit": camera.sensor_fit,
+            "shift_x": float(camera.shift_x * w),
+            "shift_y": float(camera.shift_y * h),
+            "w": w,
+            "h": h,
+            "camera_model": "OPENCV_FISHEYE",
+            "fps": self.exposed_get_original_fps(),
+            "keyframe_scale": self._keyframe_scale,
+            "fl_x": fitted["fl_x"],
+            "fl_y": fitted["fl_y"],
+            "cx": fitted["cx"],
+            "cy": fitted["cy"],
+            "k1": fitted["k1"],
+            "k2": fitted["k2"],
+            "k3": fitted["k3"],
+            "k4": fitted["k4"],
+            "provenance": {
+                "source": panorama_type,
+                "blender_camera": blender_camera,
+                "fit": {
+                    "focal_scale": fitted["focal_scale"],
+                    "max_error_px": fitted["max_error_px"],
+                },
+            },
+        }
+
     @require_initialized_service
     def exposed_camera_info(self) -> dict[str, Any]:
         """Return a dictionary with camera intrinsics.
@@ -2410,9 +2787,13 @@ class BlenderService(rpyc.Service):
         Returns:
             dict[str, Any]: dictionary containing camera parameters.
         """
+        self._require_camera_type_constant()
+        if self.camera.data.type == "PANO":
+            return self._fisheye_camera_info()
         if self.camera.data.type != "PERSP":
             raise RuntimeError(
-                f"Only perspective cameras are currently supported, got '{self.camera.data.type}' instead."
+                f"Only perspective cameras and fisheye panoramas are currently supported, "
+                f"got '{self.camera.data.type}' instead."
             )
 
         info = {
@@ -2434,17 +2815,22 @@ class BlenderService(rpyc.Service):
             ]
         }
 
-        # Note: This might be a blender bug, but when height==width,
-        #   angle_x != angle_y, so here we just use angle.
-        scale = self.scene.render.resolution_percentage / 100.0
-        info["w"] = int(self.scene.render.resolution_x * scale)
-        info["h"] = int(self.scene.render.resolution_y * scale)
-        info["fl_x"] = float(1 / 2 * self.scene.render.resolution_x / np.tan(1 / 2 * self.camera.data.angle))
-        info["fl_y"] = float(1 / 2 * self.scene.render.resolution_y / np.tan(1 / 2 * self.camera.data.angle))
-        info["shift_x"] *= self.scene.render.resolution_x * scale
-        info["shift_y"] *= self.scene.render.resolution_y * scale
-        info["cx"] = 1 / 2 * self.scene.render.resolution_x * scale + info["shift_x"]
-        info["cy"] = 1 / 2 * self.scene.render.resolution_y * scale + info["shift_y"]
+        percentage = self.scene.render.resolution_percentage
+        info["w"] = self.scene.render.resolution_x * percentage // 100
+        info["h"] = self.scene.render.resolution_y * percentage // 100
+        info.update(
+            perspective_intrinsics(
+                lens=self.camera.data.lens,
+                sensor_width=self.camera.data.sensor_width,
+                sensor_height=self.camera.data.sensor_height,
+                sensor_fit=self.camera.data.sensor_fit,
+                width=info["w"],
+                height=info["h"],
+                shift_x=self.camera.data.shift_x,
+                shift_y=self.camera.data.shift_y,
+            )
+        )
+        info["camera_model"] = "OPENCV"
         info["fps"] = self.exposed_get_original_fps()
         info["keyframe_scale"] = self._keyframe_scale
         return info
@@ -2616,6 +3002,10 @@ class BlenderService(rpyc.Service):
         if not dry_run:  # noqa: SIM102
             # Render frame(s), skip the render iff all files exist and `allow_skips`
             if not allow_skips or any(not Path(self.root_path / p).exists() for p in paths.values()):
+                if self.camera.data.type == "PANO":
+                    self._require_panorama_engine()
+                if self._thermal_transient is not None:
+                    self._apply_transient_frame()
                 # Mute thermal_radiance and snapshot the other nodes' mute states: the main
                 # render must not write an RGB-material radiance file, and the finally below
                 # restores every state across both passes. The "composites" entry holds an
@@ -2851,6 +3241,11 @@ class BlenderService(rpyc.Service):
         if bpy.app.version < (4, 2, 0):
             raise RuntimeError(
                 f"Playblast rendering requires Blender >= 4.2, found {'.'.join(map(str, bpy.app.version))}."
+            )
+        if self.camera.data.type == "PANO":
+            raise RuntimeError(
+                "Playblast uses Blender's OpenGL viewport renderer, which does not support "
+                "panoramic cameras. Render with Cycles or EEVEE 5.3+ instead."
             )
 
         frame_start = self.scene.frame_start if frame_start is None else frame_start

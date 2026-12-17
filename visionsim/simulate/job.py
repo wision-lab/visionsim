@@ -42,6 +42,8 @@ def _prepare_render(
         client.unbind_camera()
     if config.use_motion_blur is not None:
         client.use_motion_blur(config.use_motion_blur)
+    if config.film_transparent is not None:
+        client.set_film_transparent(config.film_transparent)
     if config.camera_offset is not None:
         for frame_number in client.common_animation_range():
             client.set_current_frame(frame_number)
@@ -104,7 +106,12 @@ def _prepare_render_job(
     if config.include_points:
         client.include_points(**asdict(config.points))
     if config.include_thermal:
-        client.configure_thermal(asdict(config.thermal))
+        if config.thermal.mode == "TRANSIENT" and isinstance(client, BlenderClients) and len(client) > 1:
+            trajectory = client[0].prepare_transient(asdict(config.thermal))
+            for worker in client[1:]:
+                worker.prepare_transient(asdict(config.thermal), trajectory=trajectory)
+        else:
+            client.configure_thermal(asdict(config.thermal))
 
     if output_blend_file is not None:
         client.save_file(output_blend_file)

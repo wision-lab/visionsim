@@ -166,3 +166,10 @@ table.borderless th {
     height: 2rem;
     max-width: 100%;
 }
+
+/* Fisheye metadata tabs. Give every tab the height of the tallest content
+   and center both the render and the metadata block vertically. */
+.fisheye-metadata-tabs .sd-row {
+    align-items: center;
+    min-height: 28rem;
+}

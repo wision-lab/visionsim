@@ -1,20 +1,37 @@
-# See: https://github.com/readthedocs/actions/blob/v1/preview/README.md
-
+# Privileged workflow_run listener: no PR code is checked out or executed, so the write
+# token cannot be influenced by the pull request.
 name: Add link to docs
 on:
-  pull_request_target:
-    # Execute this action only on PRs that touch
-    # documentation files.
-    paths:
-      - "docs/**"
-
+  workflow_run:
+    workflows: ["Docs preview trigger"]
+    types: [completed]
 permissions:
+  contents: read
   pull-requests: write
-
+concurrency:
+  group: docs-preview-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
 jobs:
-  documentation-links:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: readthedocs/actions/preview@v1
-        with:
-          project-slug: "visionsim"
+      - name: Comment the Read the Docs preview link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PROJECT_SLUG: visionsim
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPO/pulls" -f "head=$HEAD_OWNER:$HEAD_BRANCH" --jq '.[0].number // empty' || true)
+          if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
+            echo "No open pull request found for $HEAD_OWNER:$HEAD_BRANCH; skipping."
+            exit 0
+          fi
+          # Note: edits the Actions bot's last comment, so another bot-commenting workflow would collide.
+          # Note: preview URL follows RTD's community scheme, update if it changes.
+          gh pr comment "$pr" --repo "$REPO" --edit-last --create-if-none \
+            --body "📚 Documentation preview 📚: https://$PROJECT_SLUG--$pr.org.readthedocs.build/en/$pr/"
+          echo "Linked documentation preview for PR #$pr."

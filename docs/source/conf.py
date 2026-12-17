@@ -3,9 +3,15 @@
 # For the full list of built-in configuration values, see the documentation:
 # https://www.sphinx-doc.org/en/master/usage/configuration.html
 
+import sys
 import textwrap
+from pathlib import Path
 
 import visionsim
+
+# Sphinx loads extensions by module name and does not add the config directory to
+# sys.path; _ext/ holds build-only extensions whose dependencies are in the docs group.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "_ext"))
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -28,7 +34,7 @@ extensions = [
     "sphinxcontrib.video",
     "sphinx.ext.autosectionlabel",
     "sphinx_design",
-    "visionsim.sphinx_ext",
+    "sphinx_ext",
 ]
 templates_path = ["_templates"]
 exclude_patterns = []
