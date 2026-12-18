@@ -151,6 +151,11 @@ class EmissionPassConfig(_LightPassConfig):
 
 
 @dataclass
+class EnvironmentPassConfig(_LightPassConfig):
+    """For more information see :meth:`include_environment_pass <visionsim.simulate.service.BlenderService.exposed_include_environment_pass>`."""
+
+
+@dataclass
 class PointsConfig:
     """For more information see :meth:`include_points <visionsim.simulate.service.BlenderService.exposed_include_points>`."""
 
@@ -388,6 +393,10 @@ class RenderConfig(ConfigIO):
     """If true, enable the emission light pass output"""
     emission_pass: EmissionPassConfig = field(default_factory=EmissionPassConfig)
     """Emission light pass configuration options"""
+    include_environment_pass: bool = False
+    """If true, enable the environment light pass output"""
+    environment_pass: EnvironmentPassConfig = field(default_factory=EnvironmentPassConfig)
+    """Environment light pass configuration options"""
     include_points: bool = False
     """If true, enable world-space point map outputs"""
     points: PointsConfig = field(default_factory=PointsConfig)

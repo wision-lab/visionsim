@@ -718,7 +718,7 @@ class BlenderClient:
         """Sets up Blender compositor to include transmission light passes for rendered images.
 
         For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
-        EEVEE has no transmission passes and logs a warning.
+        EEVEE has no transmission passes; requesting them raises an error.
 
         Note:
             When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
@@ -748,6 +748,30 @@ class BlenderClient:
 
         Args:
             file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
+    def include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
             color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
             exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
             bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
@@ -1817,7 +1841,7 @@ class BlenderClients(tuple):
         """Sets up Blender compositor to include transmission light passes for rendered images.
 
         For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
-        EEVEE has no transmission passes and logs a warning.
+        EEVEE has no transmission passes; requesting them raises an error.
 
         Note:
             When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
@@ -1847,6 +1871,30 @@ class BlenderClients(tuple):
 
         Args:
             file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
+    def include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
             color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
             exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
             bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.

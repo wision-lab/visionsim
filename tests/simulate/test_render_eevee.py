@@ -25,6 +25,7 @@ SCENE = Path(__file__).parent.parent / "test_files" / "scenes" / "cube.blend"
         "specular/light",
         "specular/color",
         "emission",
+        "environment",
         "points",
         "previews/depths",
         "previews/normals",
@@ -50,6 +51,7 @@ def test_eevee_layout(eevee_dataset, gt_type):
         ("diffuse/light", (50, 50, 3), False),
         ("specular/light", (50, 50, 3), False),
         ("emission", (50, 50, 3), False),
+        ("environment", (50, 50, 3), False),
         ("points", (50, 50, 3), False),
     ],
 )
@@ -62,6 +64,12 @@ def test_eevee_emission_pass_carries_light(eevee_dataset):
     files = list((eevee_dataset / "emission").rglob("*.exr"))
     assert files, "emission output is missing"
     assert any(np.any(Dataset.load_data(path) != 0) for path in files), "emission is all black"
+
+
+def test_eevee_environment_pass_carries_light(eevee_dataset):
+    files = list((eevee_dataset / "environment").rglob("*.exr"))
+    assert files, "environment output is missing"
+    assert any(np.any(Dataset.load_data(path) != 0) for path in files), "environment is all black"
 
 
 def test_eevee_explicit_ids_raise_on_client(tmp_path, executable):

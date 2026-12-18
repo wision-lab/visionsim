@@ -74,6 +74,7 @@ def test_render_job_resolves_include_all_and_previews():
         "include_specular_pass",
         "include_transmission_pass",
         "include_emission_pass",
+        "include_environment_pass",
         "include_points",
         "configure_thermal",
     } <= set(names)

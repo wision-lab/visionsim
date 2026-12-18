@@ -224,6 +224,7 @@ def eevee_dataset(tmp_path_factory, executable) -> Path:
         client.include_diffuse_pass(denoise=False)
         client.include_specular_pass(denoise=False)
         client.include_emission_pass()
+        client.include_environment_pass()
         client.include_points()
         client.render_animation()
         client.save_file(tmpdir / "eevee_out.blend")

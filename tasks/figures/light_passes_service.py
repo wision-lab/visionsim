@@ -13,6 +13,7 @@ from visionsim.types import RENDER_ENGINES
 PENDANT_COLOR = (1.0, 0.58, 0.22)
 PENDANT_STRENGTH = 8.0
 EEVEE_WORLD_STRENGTH = 0.4
+ENVIRONMENT_WORLD_COLOR = (0.18, 0.4, 0.85)
 
 
 def _replace_window_glass() -> None:
@@ -71,6 +72,45 @@ def _light_pendant() -> None:
     emission.inputs["Color"].default_value = (*PENDANT_COLOR, 1.0)
     emission.inputs["Strength"].default_value = PENDANT_STRENGTH
     tree.links.new(emission.outputs["Emission"], output.inputs["Surface"])
+
+
+def _environment_world() -> None:
+    world = bpy.context.scene.world
+    if world is None or not world.use_nodes or world.node_tree is None:
+        raise RuntimeError("world with nodes not found")
+
+    tree = world.node_tree
+    tree.nodes.clear()
+    output = tree.nodes.new("ShaderNodeOutputWorld")
+    background = tree.nodes.new("ShaderNodeBackground")
+    background.inputs["Color"].default_value = (*ENVIRONMENT_WORLD_COLOR, 1.0)
+    background.inputs["Strength"].default_value = 1.0
+    tree.links.new(background.outputs["Background"], output.inputs["Surface"])
+
+
+def _clear_window_view() -> None:
+    for name in ("Window-Glass-Bottom", "Window-Glass-Top", "Window-Mesh-Emitter", "Background-image"):
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            raise RuntimeError(f"{name} not found")
+        obj.hide_render = True
+    for obj in bpy.data.objects:
+        if obj.name.startswith("Blind"):
+            obj.hide_render = True
+
+
+class EnvironmentPassService(BlenderService):
+    """Expose the kitchen's blue world through its window for the environment pass."""
+
+    def exposed_initialize(
+        self,
+        blend_file: str | os.PathLike,
+        root_path: str | os.PathLike,
+        **kwargs: Any,
+    ) -> None:
+        super().exposed_initialize(blend_file, root_path, **kwargs)
+        _clear_window_view()
+        _environment_world()
 
 
 class LightPassService(BlenderService):

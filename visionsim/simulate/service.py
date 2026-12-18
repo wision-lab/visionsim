@@ -67,6 +67,10 @@ _LIGHT_PASSES: dict[str, dict[RENDER_ENGINES, tuple[tuple[str, str, str, bool], 
         "CYCLES": (("Emission", "emission", "use_pass_emit", False),),
         "EEVEE": (("Emission", "emission", "use_pass_emit", False),),
     },
+    "environment": {
+        "CYCLES": (("Environment", "environment", "use_pass_environment", False),),
+        "EEVEE": (("Environment", "environment", "use_pass_environment", False),),
+    },
 }
 
 if TYPE_CHECKING:
@@ -1241,6 +1245,32 @@ class BlenderService(rpyc.Service):
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
         self._include_light_passes(family, "emission", file_format, color_mode, exr_codec, bit_depth)
+
+    @require_initialized_service
+    def exposed_include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        self._include_light_passes(family, "environment", file_format, color_mode, exr_codec, bit_depth)
 
     @require_initialized_service
     def exposed_include_points(

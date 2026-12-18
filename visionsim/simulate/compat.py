@@ -23,6 +23,7 @@ _PASS_SOCKETS = {
     "Transmission Indirect": "TransInd",
     "Transmission Color": "TransCol",
     "Emission": "Emit",
+    "Environment": "Env",
     "Object Index": "IndexOB",
     "Material Index": "IndexMA",
 }

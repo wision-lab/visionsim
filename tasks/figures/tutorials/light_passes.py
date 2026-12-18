@@ -14,6 +14,7 @@ from .._page import Node, _command_recipe, cached, encode_webp, page_task, stati
 FRAME = 31
 FRAME_NAME = f"{FRAME:03d}"
 SERVICE = f"{Path(__file__).resolve().parents[1] / 'light_passes_service.py'}:LightPassService"
+ENVIRONMENT_SERVICE = f"{Path(__file__).resolve().parents[1] / 'light_passes_service.py'}:EnvironmentPassService"
 STILLS = "blender/light-passes"
 CYCLES_PASSES = (
     "diffuse/direct",
@@ -38,6 +39,10 @@ RENDERS = (
     ("light-passes", CYCLES_PASSES, ""),
     ("light-passes-eevee", EEVEE_PASSES, "eevee-"),
 )
+ENVIRONMENT_RENDERS = (
+    ("light-passes-environment", "environment", ""),
+    ("light-passes-environment-eevee", "environment", "eevee-"),
+)
 
 
 def _pass_name(prefix: str, name: str) -> str:
@@ -45,14 +50,14 @@ def _pass_name(prefix: str, name: str) -> str:
 
 
 def _render(executable: str | None, force: bool = False) -> None:
-    """Render the single frame in Cycles and EEVEE with the staged kitchen service.
+    """Render the kitchen passes and an environment pass from the same kitchen.
 
     Args:
         executable: Blender executable to use, or None for the one on PATH.
         force: Ignored; rendering overwrites the frame outputs.
     """
     from visionsim.simulate.blender import BlenderClient
-    from visionsim.simulate.config import EeveeConfig, RenderConfig
+    from visionsim.simulate.config import CyclesConfig, EeveeConfig, RenderConfig
     from visionsim.simulate.job import frame_job
 
     base = RenderConfig(
@@ -67,6 +72,19 @@ def _render(executable: str | None, force: bool = False) -> None:
     )
     with BlenderClient.spawn(service=SERVICE, executable=executable, log=cached("logs")) as client:
         for (output, _, _), config in zip(RENDERS, configs, strict=True):
+            frame_job(client, cached("country-kitchen.blend"), cached(output), config, frame_number=FRAME)
+
+    environment_configs = (
+        RenderConfig(
+            allow_skips=False,
+            include_frames=False,
+            include_environment_pass=True,
+            cycles=CyclesConfig(max_samples=64, use_denoising=False),
+        ),
+        RenderConfig(allow_skips=False, include_frames=False, include_environment_pass=True, engine="EEVEE"),
+    )
+    with BlenderClient.spawn(service=ENVIRONMENT_SERVICE, executable=executable, log=cached("logs")) as client:
+        for (output, _, _), config in zip(ENVIRONMENT_RENDERS, environment_configs, strict=True):
             frame_job(client, cached("country-kitchen.blend"), cached(output), config, frame_number=FRAME)
 
 
@@ -95,6 +113,8 @@ def _stills(executable: str | None, force: bool = False) -> None:
     for output, passes, prefix in RENDERS:
         for name in passes:
             _save_pass(output, name, prefix)
+    for output, name, prefix in ENVIRONMENT_RENDERS:
+        _save_pass(output, name, prefix)
 
     _command_recipe(
         "light-passes-stills",
@@ -126,7 +146,8 @@ NODES = (
                 cached(output, "frames", "0000", f"{FRAME_NAME}.png"),
                 *(cached(output, *name.split("/"), "0000", f"{FRAME_NAME}.exr") for name in passes),
             )
-        ),
+        )
+        + tuple(cached(output, name, "0000", f"{FRAME_NAME}.exr") for output, name, _ in ENVIRONMENT_RENDERS),
         recipe=_render,
     ),
     Node(
@@ -135,6 +156,7 @@ NODES = (
             static(f"{STILLS}/combined.webp"),
             static(f"{STILLS}/combined-eevee.webp"),
             *(static(f"{STILLS}/{_pass_name(prefix, name)}.webp") for _, passes, prefix in RENDERS for name in passes),
+            *(static(f"{STILLS}/{_pass_name(prefix, name)}.webp") for _, name, prefix in ENVIRONMENT_RENDERS),
         ),
         is_figure=True,
         requires=("light-passes-render",),
