@@ -21,11 +21,14 @@ class Model:
         def convert(param):
             return {k.replace("module.", ""): v for k, v in param.items() if "module." in k}
 
+        # The released weights use the legacy pickle format, so weights_only=True rejects them.
         if torch.cuda.is_available():
-            self.flownet.load_state_dict(convert(torch.load("{}/flownet.pkl".format(path), weights_only=True)))
+            self.flownet.load_state_dict(
+                convert(torch.load("{}/flownet.pkl".format(path), weights_only=False))
+            )
         else:
             self.flownet.load_state_dict(
-                convert(torch.load("{}/flownet.pkl".format(path), map_location="cpu", weights_only=True))
+                convert(torch.load("{}/flownet.pkl".format(path), map_location="cpu", weights_only=False))
             )
 
     def inference(self, img0, img1, scale=1.0):

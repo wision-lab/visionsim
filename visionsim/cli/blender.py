@@ -562,6 +562,8 @@ def optimize_rate(
 
                     # Skip flow values from frames beyond the `max_depth`
                     if max_depth is not None:
+                        if depth_item is None:
+                            raise ValueError("Depth frame is missing")
                         depth = depth_item[0]
                         valid = (depth <= max_depth).ravel()
                         fw_mag, bw_mag = fw_mag[valid], bw_mag[valid]
