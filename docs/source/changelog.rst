@@ -26,6 +26,8 @@ Added
   no transmission passes; explicit requests fail and ``include_all`` skips them.
 - Emission light pass via ``--config.include-emission-pass``, written to ``emission`` for
   both Cycles and EEVEE.
+- Environment light pass via ``--config.include-environment-pass``, written to
+  ``environment`` for both Cycles and EEVEE as a raw RGB EXR without denoising.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including
