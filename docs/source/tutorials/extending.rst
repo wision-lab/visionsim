@@ -1,7 +1,7 @@
 Extending the Simulator 
 =======================
 
-The :class:`BlenderService <visionsim.simulate.blender.BlenderService>` API, as typically accessed through a :class:`BlenderClient <visionsim.simulate.blender.BlenderClient>` instance, handles most rendering tasks. When you need finer control, subclass ``BlenderService`` to reach Blender's internal ``bpy`` API. 
+The :class:`BlenderService <visionsim.simulate.service.BlenderService>` API, as typically accessed through a :class:`BlenderClient <visionsim.simulate.blender.BlenderClient>` instance, handles most rendering tasks. When you need finer control, subclass ``BlenderService`` to reach Blender's internal ``bpy`` API.
 
 Here we create a custom ``ExtendedService`` which allows for axis-aligned bounding box (AABB) calculations, and listing out any missing textures: 
 
@@ -21,7 +21,7 @@ Pass the service's location to :meth:`BlenderClient.spawn <visionsim.simulate.bl
 
 Pass ``factory_startup=True`` when the render must not depend on the machine's Blender preferences and startup file, and ``env=...`` to modify the environment the blender subprocess runs in.
 
-The same arguments are available on :meth:`BlenderServer.spawn <visionsim.simulate.blender.BlenderServer.spawn>`, :meth:`BlenderClients.spawn <visionsim.simulate.blender.BlenderClients.spawn>` and :meth:`BlenderClients.pool <visionsim.simulate.blender.BlenderClients.pool>` if you need to manage the process yourself or spawn several. Omitted, ``service`` defaults to the base :class:`BlenderService <visionsim.simulate.blender.BlenderService>`.
+The same arguments are available on :meth:`BlenderServer.spawn <visionsim.simulate.blender.BlenderServer.spawn>`, :meth:`BlenderClients.spawn <visionsim.simulate.blender.BlenderClients.spawn>` and :meth:`BlenderClients.pool <visionsim.simulate.blender.BlenderClients.pool>` if you need to manage the process yourself or spawn several. Omitted, ``service`` defaults to the base :class:`BlenderService <visionsim.simulate.service.BlenderService>`.
 
 To connect to a service you started yourself, launch it manually and use :meth:`BlenderClient.auto_connect <visionsim.simulate.blender.BlenderClient.auto_connect>`: 
 

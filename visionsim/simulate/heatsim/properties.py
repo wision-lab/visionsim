@@ -11,18 +11,18 @@ import logging
 from visionsim.simulate.config import ThermalConfig
 
 try:
-    import bpy  # type: ignore
+    import bpy
     from bpy.props import BoolProperty, EnumProperty, FloatProperty, PointerProperty  # type: ignore
 
     _BPY_AVAILABLE = True
 except ImportError:
-    bpy = None  # type: ignore
+    bpy = None
     _BPY_AVAILABLE = False
 
 # Only define the PropertyGroup when bpy is available (i.e. inside Blender).
 if _BPY_AVAILABLE:
 
-    class HeatSimObjectMaterialProperties(bpy.types.PropertyGroup):  # type: ignore[name-defined]
+    class HeatSimObjectMaterialProperties(bpy.types.PropertyGroup):
         """Per-object material + initial condition configuration for heat simulation.
 
         Values are stored in SI units:
@@ -107,9 +107,9 @@ def register() -> None:
     """Register the per-object thermal material PropertyGroup on ``bpy.types.Object``."""
     if not _BPY_AVAILABLE or bpy is None:
         return
-    bpy.utils.register_class(HeatSimObjectMaterialProperties)  # type: ignore[name-defined]
-    bpy.types.Object.heat_sim_material = PointerProperty(type=HeatSimObjectMaterialProperties)  # type: ignore[name-defined,assignment]
-    bpy.types.Object.heat_simulation_enabled = BoolProperty(  # type: ignore[name-defined,assignment]
+    bpy.utils.register_class(HeatSimObjectMaterialProperties)
+    bpy.types.Object.heat_sim_material = PointerProperty(type=HeatSimObjectMaterialProperties)
+    bpy.types.Object.heat_simulation_enabled = BoolProperty(
         name="Heat Simulation Enabled",
         description=(
             "If disabled, this object is excluded from FEM/Zombie solving, but it will still render using "
@@ -124,14 +124,14 @@ def unregister() -> None:
     if not _BPY_AVAILABLE or bpy is None:
         return
     try:
-        del bpy.types.Object.heat_simulation_enabled  # type: ignore[name-defined]
+        del bpy.types.Object.heat_simulation_enabled
     except Exception:
         logging.getLogger(__name__).debug("Blender thermal operation failed", exc_info=True)
     try:
-        del bpy.types.Object.heat_sim_material  # type: ignore[name-defined]
+        del bpy.types.Object.heat_sim_material
     except Exception:
         logging.getLogger(__name__).debug("Blender thermal operation failed", exc_info=True)
     try:
-        bpy.utils.unregister_class(HeatSimObjectMaterialProperties)  # type: ignore[name-defined]
+        bpy.utils.unregister_class(HeatSimObjectMaterialProperties)
     except Exception:
         logging.getLogger(__name__).debug("Blender thermal operation failed", exc_info=True)

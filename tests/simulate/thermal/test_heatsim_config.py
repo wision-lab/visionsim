@@ -5,8 +5,8 @@ from dataclasses import asdict, fields
 
 import pytest
 
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.config import ThermalConfig
+from visionsim.simulate.service import BlenderService
 
 
 @pytest.mark.parametrize(

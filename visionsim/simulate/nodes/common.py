@@ -1,6 +1,6 @@
 # NOTE: This needs to be imported by blender to work properly.
 
-import bpy  # type: ignore
+import bpy
 
 MATH_NODE = "ShaderNodeMath" if bpy.app.version >= (5, 0, 0) else "CompositorNodeMath"
 MAPRANGE_NODE = "ShaderNodeMapRange" if bpy.app.version >= (5, 0, 0) else "CompositorNodeMapRange"

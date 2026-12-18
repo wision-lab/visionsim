@@ -27,9 +27,9 @@ from visionsim.simulate.heatsim.names import (
 from visionsim.simulate.heatsim.physics import CYCLES_LOUT_TO_IRRADIANCE
 
 try:
-    import bpy  # type: ignore
+    import bpy
 except ImportError:  # pragma: no cover - only hit outside Blender
-    bpy = None  # type: ignore
+    bpy = None
 
 _log = logging.getLogger("rich")
 

@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from visionsim.simulate.blender import BlenderClient, BlenderService
+from visionsim.simulate.blender import BlenderClient
 from visionsim.simulate.config import CyclesConfig, EeveeConfig
+from visionsim.simulate.service import BlenderService
 
 SCENE = Path(__file__).parents[1] / "test_files" / "scenes" / "cube.blend"
 

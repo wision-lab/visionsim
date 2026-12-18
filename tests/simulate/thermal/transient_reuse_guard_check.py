@@ -10,9 +10,9 @@ import bpy
 import torch
 
 from tests.simulate.thermal import transient_blender_check
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.heatsim.solver import HeatSimFEM
 from visionsim.simulate.heatsim.transient import _reuse_blocker
+from visionsim.simulate.service import BlenderService
 
 
 class TransientReuseGuardCheckService(BlenderService):

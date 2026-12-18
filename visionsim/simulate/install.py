@@ -3,17 +3,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-try:
-    # These are blender specific modules which aren't easily installed but
-    # are loaded in when this script is ran from blender.
-    import bpy  # type: ignore
-except ImportError:
-    bpy = None
-
-
 if __name__ == "__main__":
     # This file should only execute from _within_ blender's runtime to install missing deps.
     # It is called via `install_dependencies` in `__init__.py``.
+
+    # Imported here, not at module scope: importing this module from the host must not
+    # pull bpy into the host process.
+    try:
+        import bpy
+    except ImportError:
+        bpy = None
 
     if bpy is None:
         sys.exit()

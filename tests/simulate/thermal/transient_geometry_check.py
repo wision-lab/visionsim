@@ -8,9 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 import bpy
 import numpy as np
 
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.heatsim.geometry import evaluated_meshes, refresh_evaluated_meshes, release_meshes
 from visionsim.simulate.heatsim.names import ATLAS_UV_LAYER_NAME, BAKE_UV_LAYER_NAME
+from visionsim.simulate.service import BlenderService
 
 
 class TransientGeometryCheckService(BlenderService):

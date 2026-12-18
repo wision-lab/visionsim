@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 
-import bpy  # type: ignore[import-not-found]
+import bpy
 import numpy as np
 
 UVState = tuple[str | None, str | None]  # (active_uv_name, active_render_uv_name)

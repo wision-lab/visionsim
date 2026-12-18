@@ -11,9 +11,9 @@ import bpy
 import torch
 
 from tests.simulate.thermal import transient_blender_check
-from visionsim.simulate.blender import BlenderService
 from visionsim.simulate.config import ThermalConfig
 from visionsim.simulate.heatsim import adapter, cache, thermal_shader
+from visionsim.simulate.service import BlenderService
 
 
 class TransientCacheCheckService(BlenderService):

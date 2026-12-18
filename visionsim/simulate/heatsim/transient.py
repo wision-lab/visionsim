@@ -73,7 +73,7 @@ def _load_trajectory(root: Path, stamp: dict, *, allow_missing_digest: bool = Fa
 
 def _reuse_blocker(scene) -> str | None:
     """Identify motion dependencies whose runtime state is not fingerprinted."""
-    import bpy  # type: ignore[import-not-found]
+    import bpy
 
     if any(obj.users > 0 and obj.name not in scene.objects for obj in bpy.data.objects):
         return "object dependencies outside the active scene"

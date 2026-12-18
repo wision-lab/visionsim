@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from visionsim.simulate.blender import BlenderClient, BlenderClients, BlenderService
+from visionsim.simulate.blender import BlenderClient, BlenderClients
+from visionsim.simulate.service import BlenderService
 
 
 def make_service():
@@ -67,7 +68,7 @@ def test_set_resolution_rejects_non_positive_values(kwargs):
 def test_skipped_render_does_not_apply_transient_frame(monkeypatch):
     """A frame whose outputs already exist must not refresh transient playback state."""
     applied = []
-    monkeypatch.setattr("visionsim.simulate.blender.bpy", SimpleNamespace(app=SimpleNamespace(version=(5, 0, 0))))
+    monkeypatch.setattr("visionsim.simulate.service.bpy", SimpleNamespace(app=SimpleNamespace(version=(5, 0, 0))))
     service = SimpleNamespace(
         _initialized=True,
         _thermal_transient={"root": "unused"},
@@ -120,7 +121,7 @@ def test_batch_main_output_stays_in_staging(monkeypatch, tmp_path):
             render=SimpleNamespace(render=lambda **kwargs: rendered.append(service.scene.render.filepath))
         ),
     )
-    monkeypatch.setattr("visionsim.simulate.blender.bpy", bpy)
+    monkeypatch.setattr("visionsim.simulate.service.bpy", bpy)
 
     BlenderService._render_batch(service, 10, 12, 1)
 
@@ -176,7 +177,7 @@ def test_no_outputs_skips_batch_when_allow_skips():
 def test_include_ids_warns_for_non_cycles_non_eevee(monkeypatch):
     warnings = []
     monkeypatch.setattr(
-        "visionsim.simulate.blender.resolve_engine",
+        "visionsim.simulate.service.resolve_engine",
         lambda *_: (None, "BLENDER_WORKBENCH"),
         raising=False,
     )

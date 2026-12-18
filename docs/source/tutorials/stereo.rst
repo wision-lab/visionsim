@@ -1,7 +1,7 @@
 Stereo and Multi-Rig Setups
 ===========================
 
-This tutorial shows how to render stereoscopic (left/right eye) or multi-camera rig sequences using a camera offset — ``--config.camera-offset`` on the command line, or :meth:`offset_camera <visionsim.simulate.blender.BlenderService.exposed_offset_camera>` in the Python API. Stereo rendering is useful for downstream sensor emulation that requires depth perception (e.g., binocular vision models, disparity estimation).
+This tutorial shows how to render stereoscopic (left/right eye) or multi-camera rig sequences using a camera offset — ``--config.camera-offset`` on the command line, or :meth:`offset_camera <visionsim.simulate.service.BlenderService.exposed_offset_camera>` in the Python API. Stereo rendering is useful for downstream sensor emulation that requires depth perception (e.g., binocular vision models, disparity estimation).
 
 |
 
@@ -27,7 +27,7 @@ is standard. Each eye is offset by half the IPD along the local X axis:
 Using the Python API
 --------------------
 
-The :meth:`offset_camera <visionsim.simulate.blender.BlenderService.exposed_offset_camera>` method **moves the camera** by a vector in its local coordinate frame; it is not a parameter that is re-applied on every frame. To bake a shifted trajectory you must first re-establish the original position for each frame, then apply the offset and re-key:
+The :meth:`offset_camera <visionsim.simulate.service.BlenderService.exposed_offset_camera>` method **moves the camera** by a vector in its local coordinate frame; it is not a parameter that is re-applied on every frame. To bake a shifted trajectory you must first re-establish the original position for each frame, then apply the offset and re-key:
 
 .. code-block:: python
 
@@ -44,7 +44,7 @@ The :meth:`offset_camera <visionsim.simulate.blender.BlenderService.exposed_offs
 
 .. warning::
 
-    Calling :meth:`offset_camera <visionsim.simulate.blender.BlenderService.exposed_offset_camera>` without first restoring the un-offset position makes the shift **cumulative**: running the loop again compounds the offset, and offsetting an already-offset camera keys from the wrong base. This is why the two loops above are separate, and why using the CLI with ``--config.camera-offset`` is the safer option for the common case — it performs exactly this two-pass rebake internally.
+    Calling :meth:`offset_camera <visionsim.simulate.service.BlenderService.exposed_offset_camera>` without first restoring the un-offset position makes the shift **cumulative**: running the loop again compounds the offset, and offsetting an already-offset camera keys from the wrong base. This is why the two loops above are separate, and why using the CLI with ``--config.camera-offset`` is the safer option for the common case — it performs exactly this two-pass rebake internally.
 
 |
 

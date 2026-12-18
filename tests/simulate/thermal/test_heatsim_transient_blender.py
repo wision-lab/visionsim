@@ -125,7 +125,7 @@ def test_transient_rpc_workers(render_domain, tmp_path):
         comparable = [{k: v for k, v in state.items() if k != "atlas_root"} for state in states]
         assert comparable[0] == comparable[1], "Render workers did not attach identical thermal history"
         assert states[0]["stats"] == {"steps": 4, "bakes": 3, "laplacian_rebuilds": 3}
-        assert states[0]["module"] == str(repo / "visionsim/simulate/blender.py")
+        assert states[0]["module"] == str(repo / "visionsim/simulate/service.py")
         assert len(list((tmp_path / "cache").glob("transient-*"))) == 2
         assert len(list((tmp_path / "renders/temperature").rglob("*.exr"))) == 2
         (tmp_path / "rpc-report.json").write_text(json.dumps(states, indent=2))

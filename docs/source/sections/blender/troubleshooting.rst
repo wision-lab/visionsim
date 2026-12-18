@@ -154,7 +154,7 @@ the intended pose.
 
 **Fix.** Free the camera from its parents and constraints before positioning it
 with :meth:`unbind_camera
-<visionsim.simulate.blender.BlenderService.exposed_unbind_camera>`, or pass
+<visionsim.simulate.service.BlenderService.exposed_unbind_camera>`, or pass
 ``--config.unbind-camera`` to the CLI. If you want the authored constraint or
 animation to drive the camera, leave it in place: :doc:`keyframing` shows the
 ``--no-unbind-camera`` and ``--use-animations`` flags for that case, and

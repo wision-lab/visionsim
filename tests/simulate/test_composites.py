@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from visionsim.simulate import blender
+from visionsim.simulate import service as service_module
 
 
 class RenderLayers:
@@ -32,7 +32,7 @@ def socket_from(source):
 
 def service_with(monkeypatch, nodes, version=(5, 3, 0)):
     monkeypatch.setattr(
-        blender,
+        service_module,
         "bpy",
         SimpleNamespace(
             app=SimpleNamespace(version=version),
@@ -61,7 +61,7 @@ def test_composites_accept_connected_output_without_other_nodes(monkeypatch, ver
     )
     service = service_with(monkeypatch, [source, output], version)
 
-    blender.BlenderService.exposed_include_composites(service)
+    service_module.BlenderService.exposed_include_composites(service)
 
     service.register_output_type.assert_called_once_with("composites", object, object, c=4)
     service.log.warning.assert_called_once()
@@ -74,7 +74,7 @@ def test_composites_do_not_mistake_other_output_links_for_active_composite(monke
     viewer = SimpleNamespace(type="VIEWER", inputs=[socket_from(source)])
     service = service_with(monkeypatch, [source, active, inactive, viewer])
 
-    blender.BlenderService.exposed_include_composites(service)
+    service_module.BlenderService.exposed_include_composites(service)
     service.log.warning.assert_called_once()
     service.register_output_type.assert_called_once()
 
@@ -82,7 +82,7 @@ def test_composites_do_not_mistake_other_output_links_for_active_composite(monke
 def test_composites_warn_when_output_is_absent(monkeypatch):
     service = service_with(monkeypatch, [RenderLayers()])
 
-    blender.BlenderService.exposed_include_composites(service)
+    service_module.BlenderService.exposed_include_composites(service)
     service.log.warning.assert_called_once()
     service.register_output_type.assert_called_once()
 
@@ -92,7 +92,7 @@ def test_composites_recognize_custom_processing(monkeypatch):
     output = SimpleNamespace(type="GROUP_OUTPUT", inputs=[socket_from(processing)], is_active_output=True)
     service = service_with(monkeypatch, [processing, output])
 
-    blender.BlenderService.exposed_include_composites(service)
+    service_module.BlenderService.exposed_include_composites(service)
 
     service.register_output_type.assert_called_once()
     service.log.warning.assert_not_called()

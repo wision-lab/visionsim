@@ -178,15 +178,13 @@ class _Metadata:
             db.create_tables(_MODELS, safe=True)
 
             for index, transform in enumerate(transforms):
-                camera, _ = _Camera.get_or_create(
-                    **{k: v for k, v in transform.items() if k in _Camera._meta.fields}  # type: ignore
-                )
-                data, _ = _Data.get_or_create(**{k: v for k, v in transform.items() if k in _Data._meta.fields})  # type: ignore
+                camera, _ = _Camera.get_or_create(**{k: v for k, v in transform.items() if k in _Camera._meta.fields})
+                data, _ = _Data.get_or_create(**{k: v for k, v in transform.items() if k in _Data._meta.fields})
                 _Frame.create(
                     id=index,
                     camera=camera,
                     data=data,
-                    **{k: v for k, v in transform.items() if k in _Frame._meta.fields},  # type: ignore
+                    **{k: v for k, v in transform.items() if k in _Frame._meta.fields},
                 )
         return cls(path)
 

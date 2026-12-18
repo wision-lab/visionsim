@@ -111,7 +111,7 @@ class PoolProgress(Progress):
         with self._lock:
             return self._tasks[task_id].finished
 
-    def add_task(self, *args, **kwargs) -> UpdateFn:  # type: ignore[override]
+    def add_task(self, *args, **kwargs) -> UpdateFn:
         """Same as `Progress.add_task` except it returns a callback to update the task
         instead of the task-id. The returned callback is roughly equivalent to `Progress.update`
         with it's first argument (the task-id) already filled out, except calling it will not

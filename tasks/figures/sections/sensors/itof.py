@@ -201,7 +201,7 @@ NODES = (
         # model it imports are not tracked, so pass --force to rebuild after
         # changing them.
         is_figure=True,
-        recipe=lambda executable, force=False: plot_codes(),  # type: ignore[misc]
+        recipe=lambda executable, force=False: plot_codes(),
     ),
 )
 

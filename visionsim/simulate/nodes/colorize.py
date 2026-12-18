@@ -4,7 +4,7 @@
 
 # NOTE: This needs to be imported by blender to work properly.
 
-import bpy  # type: ignore
+import bpy
 
 from .common import MAPRANGE_NODE, MATH_NODE, MIX_NODE, new_socket, set_clamp
 

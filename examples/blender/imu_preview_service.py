@@ -36,7 +36,7 @@ import bpy
 import mathutils
 import numpy as np
 
-from visionsim.simulate.blender import BlenderService
+from visionsim.simulate.service import BlenderService
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -113,7 +113,7 @@ class ImuPreviewService(BlenderService):
     def exposed_add_trajectories(self, trajectories, ground_truth, start_frame=1):
         """Draw a frustum-and-trail marker per trajectory, plus one for the ground truth.
 
-        Call this after :meth:`initialize <visionsim.simulate.blender.BlenderService.exposed_initialize>`,
+        Call this after :meth:`initialize <visionsim.simulate.service.BlenderService.exposed_initialize>`,
         which loads the scene the markers are added to. The scene's animation range is
         set to the frames the trajectories are keyed on, and the scene's own overview
         camera becomes the active one.

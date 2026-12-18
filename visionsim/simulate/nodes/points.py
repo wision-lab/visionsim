@@ -4,7 +4,7 @@
 
 # NOTE: This needs to be imported by blender to work properly.
 
-import bpy  # type: ignore
+import bpy
 
 from .common import new_socket, set_clamp
 
