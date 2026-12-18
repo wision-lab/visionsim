@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import logging
 import os
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 from visionsim.simulate.blender import BlenderClient, BlenderClients
 from visionsim.simulate.config import RenderConfig
@@ -75,6 +75,7 @@ def _prepare_render_job(
     """
     raw_include_all = config.include_all
     raw_ids = config.include_segmentations or config.include_materials
+    raw_transmission = config.include_transmission_pass
     config = config.resolved()
     _prepare_render(client, blend_file, root, config)
 
@@ -84,37 +85,27 @@ def _prepare_render_job(
         logger.warning("Clients resolved to different render engines: %s.", ", ".join(engines))
 
     if "EEVEE" in engines:
-        if raw_ids:
-            raise RuntimeError("EEVEE does not support segmentation or material maps; use Cycles.")
+        if raw_ids or raw_transmission:
+            raise RuntimeError("EEVEE does not support segmentation, material, or transmission maps; use Cycles.")
         if raw_include_all:
-            logger.warning("EEVEE does not support segmentation or material maps; skipping them.")
+            logger.warning("EEVEE does not support segmentation, material, or transmission maps; skipping them.")
             config.include_segmentations = False
             config.include_materials = False
+            config.include_transmission_pass = False
 
     _log_config(config, "Resolved configuration")
     client.cycles_settings(**asdict(config.cycles), use_cpu=True)
     client.eevee_settings(**asdict(config.eevee))
 
-    if config.include_composites:
-        client.include_composites(**asdict(config.composites))
-    if config.include_frames:
-        client.include_frames(**asdict(config.frames))
-    if config.include_depths:
-        client.include_depths(**asdict(config.depths))
-    if config.include_normals:
-        client.include_normals(**asdict(config.normals))
-    if config.include_flows:
-        client.include_flows(**asdict(config.flows))
-    if config.include_segmentations:
-        client.include_segmentations(**asdict(config.segmentations))
-    if config.include_materials:
-        client.include_materials(**asdict(config.materials))
-    if config.include_diffuse_pass:
-        client.include_diffuse_pass(**asdict(config.diffuse_pass))
-    if config.include_specular_pass:
-        client.include_specular_pass(**asdict(config.specular_pass))
-    if config.include_points:
-        client.include_points(**asdict(config.points))
+    for include_field in fields(config):
+        if not include_field.name.startswith("include_") or include_field.name in {"include_all", "include_thermal"}:
+            continue
+        if getattr(config, include_field.name):
+            name = include_field.name.removeprefix("include_")
+            getattr(client, include_field.name)(**asdict(getattr(config, name)))
+
+    # Thermal is a solve pipeline, not a plain output toggle: it also shares one
+    # transient trajectory across render workers.
     if config.include_thermal:
         if config.thermal.mode == "TRANSIENT" and isinstance(client, BlenderClients) and len(client) > 1:
             trajectory = client[0].prepare_transient(asdict(config.thermal))

@@ -34,11 +34,10 @@ _ATLAS_FIELDS = (
 
 
 def test_thermal_config_atlas_fields_dispatch_parity():
-    """The 5 atlas fields must exist on ThermalConfig with the spec'd defaults, and every
-    one of the three thermal-dispatch entry points must accept them with the SAME default
-    (not just the same name) -- ``**asdict(config.thermal)`` drives all three uniformly, so a
-    mismatched default would silently diverge from the config's own default whenever a caller
-    omits the field.
+    """The 5 atlas fields must exist on ThermalConfig with the spec'd defaults, and both
+    thermal-solve entry points must accept them with the SAME default (not just the same
+    name) -- ``**asdict(config.thermal)`` drives them uniformly, so a mismatched default
+    would silently diverge from the config's own default whenever a caller omits the field.
     """
     cfg = ThermalConfig()
     assert cfg.render_domain == "AUTO"
@@ -53,7 +52,6 @@ def test_thermal_config_atlas_fields_dispatch_parity():
     for method in (
         BlenderService.exposed_prepare_thermal,
         BlenderService.exposed_heatsim_solve,
-        BlenderService.exposed_include_thermal,
     ):
         sig_params = inspect.signature(method).parameters
         for name in _ATLAS_FIELDS:
@@ -69,3 +67,14 @@ def test_thermal_config_atlas_fields_dispatch_parity():
     for method in (BlenderService.exposed_prepare_thermal, BlenderService.exposed_heatsim_solve):
         missing = keys - (set(inspect.signature(method).parameters) - {"self"})
         assert not missing, f"{method.__name__} is missing {sorted(missing)}"
+
+
+def test_thermal_output_kwargs_dispatch_parity():
+    cfg = ThermalConfig()
+    params = dict(inspect.signature(BlenderService.exposed_include_thermal).parameters)
+    params.pop("self")
+    outputs = cfg.output_kwargs()
+
+    assert set(outputs) == set(params)
+    for name, value in outputs.items():
+        assert params[name].default == value, f"exposed_include_thermal.{name} default diverges from ThermalConfig"

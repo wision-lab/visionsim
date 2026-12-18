@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from visionsim.types import EXR_CODECS, FILE_FORMATS, RENDER_ENGINES, MemSize
 from visionsim.utils.config_file import ConfigIO
@@ -113,35 +113,46 @@ class MaterialsConfig:
 
 
 @dataclass
-class DiffusePassConfig:
-    """For more information see :meth:`include_diffuse_pass <visionsim.simulate.service.BlenderService.exposed_include_diffuse_pass>`."""
-
+class _LightPassConfig:
     file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save diffuse passes"""
+    """File format used to save light passes"""
     color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save diffuse passes in: grayscale, color or color+alpha"""
+    """Mode to save light passes in: grayscale, color or color+alpha"""
     exr_codec: EXR_CODECS = "DWAA"
     """Encoding used to compress EXRs"""
     bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving diffuse passes"""
-    denoise: bool = True
-    """If true, apply denoising to the direct and indirect diffuse passes (Cycles only)"""
+    """Bit depth used for saving light passes"""
 
 
 @dataclass
-class SpecularPassConfig:
+class _DenoisedLightPassConfig(_LightPassConfig):
+    denoise: bool = True
+    """If true, apply denoising to the direct and indirect passes (Cycles only)"""
+
+
+@dataclass
+class DiffusePassConfig(_DenoisedLightPassConfig):
+    """For more information see :meth:`include_diffuse_pass <visionsim.simulate.service.BlenderService.exposed_include_diffuse_pass>`."""
+
+
+@dataclass
+class SpecularPassConfig(_DenoisedLightPassConfig):
     """For more information see :meth:`include_specular_pass <visionsim.simulate.service.BlenderService.exposed_include_specular_pass>`."""
 
-    file_format: FILE_FORMATS = "OPEN_EXR"
-    """File format used to save specular passes"""
-    color_mode: Literal["BW", "RGB", "RGBA"] = "RGB"
-    """Mode to save specular passes in: grayscale, color or color+alpha"""
-    exr_codec: EXR_CODECS = "DWAA"
-    """Encoding used to compress EXRs"""
-    bit_depth: Literal[8, 16, 32] = 32
-    """Bit depth used for saving specular passes"""
-    denoise: bool = True
-    """If true, apply denoising to the direct and indirect specular passes (Cycles only)"""
+
+@dataclass
+class TransmissionPassConfig(_DenoisedLightPassConfig):
+    """For more information see :meth:`include_transmission_pass <visionsim.simulate.service.BlenderService.exposed_include_transmission_pass>`."""
+
+
+@dataclass
+class EmissionPassConfig(_LightPassConfig):
+    """For more information see :meth:`include_emission_pass <visionsim.simulate.service.BlenderService.exposed_include_emission_pass>`."""
+
+
+@dataclass
+class EnvironmentPassConfig(_LightPassConfig):
+    """For more information see :meth:`include_environment_pass <visionsim.simulate.service.BlenderService.exposed_include_environment_pass>`."""
 
 
 @dataclass
@@ -314,6 +325,13 @@ class ThermalConfig:
         if self.atlas_texel_soft_max < 1:
             raise ValueError("thermal atlas budget must be positive")
 
+    def output_kwargs(self) -> dict[str, Any]:
+        """Return the subset of fields consumed by ``exposed_include_thermal``."""
+        return {
+            name: getattr(self, name)
+            for name in ("radiance", "preview", "exr_codec", "bit_depth", "assignments", "radiance_scale")
+        }
+
 
 @dataclass
 class RenderConfig(ConfigIO):
@@ -367,6 +385,18 @@ class RenderConfig(ConfigIO):
     """If true, enable specular light pass outputs"""
     specular_pass: SpecularPassConfig = field(default_factory=SpecularPassConfig)
     """Specular light passes configuration options"""
+    include_transmission_pass: bool = False
+    """If true, enable transmission light pass outputs"""
+    transmission_pass: TransmissionPassConfig = field(default_factory=TransmissionPassConfig)
+    """Transmission light passes configuration options"""
+    include_emission_pass: bool = False
+    """If true, enable the emission light pass output"""
+    emission_pass: EmissionPassConfig = field(default_factory=EmissionPassConfig)
+    """Emission light pass configuration options"""
+    include_environment_pass: bool = False
+    """If true, enable the environment light pass output"""
+    environment_pass: EnvironmentPassConfig = field(default_factory=EnvironmentPassConfig)
+    """Environment light pass configuration options"""
     include_points: bool = False
     """If true, enable world-space point map outputs"""
     points: PointsConfig = field(default_factory=PointsConfig)
@@ -423,17 +453,9 @@ class RenderConfig(ConfigIO):
         config = deepcopy(self)
 
         if config.include_all:
-            config.include_composites = True
-            config.include_frames = True
-            config.include_depths = True
-            config.include_normals = True
-            config.include_flows = True
-            config.include_segmentations = True
-            config.include_materials = True
-            config.include_diffuse_pass = True
-            config.include_specular_pass = True
-            config.include_points = True
-            config.include_thermal = True
+            for include_field in fields(config):
+                if include_field.name.startswith("include_") and include_field.name != "include_all":
+                    setattr(config, include_field.name, True)
 
         config.depths.preview &= config.previews
         config.normals.preview &= config.previews

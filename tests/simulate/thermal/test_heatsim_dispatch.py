@@ -52,6 +52,7 @@ def test_render_job_skips_thermal_when_disabled():
 
     names = [name for name, _, _ in client.calls]
     assert "configure_thermal" not in names, names
+    assert "prepare_transient" not in names, names
 
 
 def test_render_job_resolves_include_all_and_previews():
@@ -61,8 +62,22 @@ def test_render_job_resolves_include_all_and_previews():
     render_job(client, "scene.blend", "out", config=config, dry_run=True)
 
     names = [name for name, _, _ in client.calls]
-    assert "include_depths" in names
-    assert "configure_thermal" in names
+    assert {
+        "include_composites",
+        "include_frames",
+        "include_depths",
+        "include_normals",
+        "include_flows",
+        "include_segmentations",
+        "include_materials",
+        "include_diffuse_pass",
+        "include_specular_pass",
+        "include_transmission_pass",
+        "include_emission_pass",
+        "include_environment_pass",
+        "include_points",
+        "configure_thermal",
+    } <= set(names)
     _name, _args, kwargs = client.calls[names.index("include_flows")]
     assert kwargs["preview"] is False
     assert config.include_depths is False

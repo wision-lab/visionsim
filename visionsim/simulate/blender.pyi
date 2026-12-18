@@ -707,6 +707,77 @@ class BlenderClient:
         """
 
     @type_check_only
+    def include_transmission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+        denoise: bool = True,
+    ) -> None:
+        """Sets up Blender compositor to include transmission light passes for rendered images.
+
+        For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
+        EEVEE has no transmission passes; requesting them raises an error.
+
+        Note:
+            When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
+            as they rely on raytracing. To mitigate this, you can either increase the number of samples, or the threshold in the :meth:`cycles_settings <exposed_cycles_settings>`, or/and use the denoise option.
+
+        Args:
+            file_format (str, optional): Format to save transmission passes as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+            denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
+                before saving. The colour pass is left undenoised as it is noise-free by nature.
+                Has no effect when not using Cycles. Defaults to True.
+        """
+
+    @type_check_only
+    def include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
+    def include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
     def include_points(
         self, preview: bool = True, exr_codec: EXR_CODECS = "DWAA", bit_depth: Literal[16, 32] = 32
     ) -> None:
@@ -806,35 +877,10 @@ class BlenderClient:
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
-        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
-        density_kg_m3: float = ThermalConfig.density_kg_m3,
-        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
-        emissivity: float = ThermalConfig.emissivity,
-        irradiance_scale: float = 1.0,
-        sim_time_s: float = 1.0,
-        timestep_s: float = 0.05,
-        bake_samples: int = 1024,
-        irradiance_texture_size: int = 512,
-        device: Literal["cuda", "cpu"] = "cuda",
-        render_domain: Literal["AUTO", "VERTEX", "TEXEL"] = "AUTO",
-        atlas_texel_density: float = 1500.0,
-        atlas_tile_min: int = 16,
-        atlas_tile_max: int = 512,
-        atlas_texel_soft_max: int = 500000,
-        recompute: bool = False,
-        radiance_scale: float = 1.0,
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
-        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
-        substeps_per_frame: int = 1,
-        laplacian_update_every_steps: int = 1,
-        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
-        irradiance_bake_every_n_frames: int = 1,
-        simulation_start_frame: int | None = None,
-        simulation_end_frame: int | None = None,
-        cache_root: str | None = None,
+        radiance_scale: float = 1.0,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
 
@@ -1784,6 +1830,77 @@ class BlenderClients(tuple):
         """
 
     @type_check_only
+    def include_transmission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+        denoise: bool = True,
+    ) -> None:
+        """Sets up Blender compositor to include transmission light passes for rendered images.
+
+        For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
+        EEVEE has no transmission passes; requesting them raises an error.
+
+        Note:
+            When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
+            as they rely on raytracing. To mitigate this, you can either increase the number of samples, or the threshold in the :meth:`cycles_settings <exposed_cycles_settings>`, or/and use the denoise option.
+
+        Args:
+            file_format (str, optional): Format to save transmission passes as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+            denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
+                before saving. The colour pass is left undenoised as it is noise-free by nature.
+                Has no effect when not using Cycles. Defaults to True.
+        """
+
+    @type_check_only
+    def include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
+    def include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+
+    @type_check_only
     def include_points(
         self, preview: bool = True, exr_codec: EXR_CODECS = "DWAA", bit_depth: Literal[16, 32] = 32
     ) -> None:
@@ -1883,35 +2000,10 @@ class BlenderClients(tuple):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
-        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
-        density_kg_m3: float = ThermalConfig.density_kg_m3,
-        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
-        emissivity: float = ThermalConfig.emissivity,
-        irradiance_scale: float = 1.0,
-        sim_time_s: float = 1.0,
-        timestep_s: float = 0.05,
-        bake_samples: int = 1024,
-        irradiance_texture_size: int = 512,
-        device: Literal["cuda", "cpu"] = "cuda",
-        render_domain: Literal["AUTO", "VERTEX", "TEXEL"] = "AUTO",
-        atlas_texel_density: float = 1500.0,
-        atlas_tile_min: int = 16,
-        atlas_tile_max: int = 512,
-        atlas_texel_soft_max: int = 500000,
-        recompute: bool = False,
-        radiance_scale: float = 1.0,
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
-        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
-        substeps_per_frame: int = 1,
-        laplacian_update_every_steps: int = 1,
-        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
-        irradiance_bake_every_n_frames: int = 1,
-        simulation_start_frame: int | None = None,
-        simulation_end_frame: int | None = None,
-        cache_root: str | None = None,
+        radiance_scale: float = 1.0,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
 

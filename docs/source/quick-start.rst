@@ -57,8 +57,10 @@ To create the dataset, we render the 201 frames between 150 and 350, leaving the
 .. warning:: This might take a while: 201 Cycles renders at 512x512.
 
 To use EEVEE Next instead, add ``--config.engine EEVEE``. It requires Blender 4.2 or
-newer and a working GPU. EEVEE omits segmentation and material maps, and writes
-``diffuse/light`` and ``specular/light`` instead of the Cycles direct/indirect split.
+newer and a working GPU. EEVEE omits segmentation, material, and transmission passes;
+explicit requests fail, while ``--config.include-all`` skips them. It writes
+``diffuse/light`` and ``specular/light`` instead of the Cycles direct/indirect split, and
+includes the ``emission`` pass.
 Multi-frame runs are batched through Blender's animation loop, so EEVEE's speed depends
 on the GPU, resolution, sample count, and scene. It is not quality-parity with Cycles;
 benchmark your scene before switching engines. See :doc:`tutorials/eevee` for the scene

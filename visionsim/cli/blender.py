@@ -501,6 +501,9 @@ def optimize_rate(
     probe_config.include_composites = False
     probe_config.include_diffuse_pass = False
     probe_config.include_specular_pass = False
+    probe_config.include_transmission_pass = False
+    probe_config.include_emission_pass = False
+    probe_config.include_environment_pass = False
     probe_config.include_depths = max_depth is not None
     probe_config.include_normals = False
     probe_config.include_segmentations = False
@@ -559,6 +562,8 @@ def optimize_rate(
 
                     # Skip flow values from frames beyond the `max_depth`
                     if max_depth is not None:
+                        if depth_item is None:
+                            raise ValueError("Depth frame is missing")
                         depth = depth_item[0]
                         valid = (depth <= max_depth).ravel()
                         fw_mag, bw_mag = fw_mag[valid], bw_mag[valid]

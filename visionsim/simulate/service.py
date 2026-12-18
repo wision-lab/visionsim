@@ -32,6 +32,47 @@ from visionsim.simulate.config import ThermalConfig
 from visionsim.simulate.schema import _MODELS, _Camera, _Data, _Frame, _sqlite_database
 from visionsim.types import RENDER_ENGINES
 
+# name -> engine family -> (render socket, subpath, view-layer flag, denoiseable)
+_LIGHT_PASSES: dict[str, dict[RENDER_ENGINES, tuple[tuple[str, str, str, bool], ...]]] = {
+    "diffuse": {
+        "CYCLES": (
+            ("Diffuse Direct", "diffuse/direct", "use_pass_diffuse_direct", True),
+            ("Diffuse Indirect", "diffuse/indirect", "use_pass_diffuse_indirect", True),
+            ("Diffuse Color", "diffuse/color", "use_pass_diffuse_color", False),
+        ),
+        "EEVEE": (
+            ("Diffuse Direct", "diffuse/light", "use_pass_diffuse_direct", False),
+            ("Diffuse Color", "diffuse/color", "use_pass_diffuse_color", False),
+        ),
+    },
+    "specular": {
+        "CYCLES": (
+            ("Glossy Direct", "specular/direct", "use_pass_glossy_direct", True),
+            ("Glossy Indirect", "specular/indirect", "use_pass_glossy_indirect", True),
+            ("Glossy Color", "specular/color", "use_pass_glossy_color", False),
+        ),
+        "EEVEE": (
+            ("Glossy Direct", "specular/light", "use_pass_glossy_direct", False),
+            ("Glossy Color", "specular/color", "use_pass_glossy_color", False),
+        ),
+    },
+    "transmission": {
+        "CYCLES": (
+            ("Transmission Direct", "transmission/direct", "use_pass_transmission_direct", True),
+            ("Transmission Indirect", "transmission/indirect", "use_pass_transmission_indirect", True),
+            ("Transmission Color", "transmission/color", "use_pass_transmission_color", False),
+        ),
+    },
+    "emission": {
+        "CYCLES": (("Emission", "emission", "use_pass_emit", False),),
+        "EEVEE": (("Emission", "emission", "use_pass_emit", False),),
+    },
+    "environment": {
+        "CYCLES": (("Environment", "environment", "use_pass_environment", False),),
+        "EEVEE": (("Environment", "environment", "use_pass_environment", False),),
+    },
+}
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
@@ -351,6 +392,36 @@ class BlenderService(rpyc.Service):
             c = COLOR_MODE_CHANNELS.get(color_mode.upper())
 
         self.register_output_type(subpath, node, slot, c=c)
+
+    def _include_light_passes(
+        self,
+        family: RENDER_ENGINES | None,
+        name: str,
+        file_format: FILE_FORMATS,
+        color_mode: COLOR_MODES,
+        exr_codec: EXR_CODECS,
+        bit_depth: Literal[8, 16, 32],
+        denoise: bool = False,
+    ) -> None:
+        specs = _LIGHT_PASSES[name].get(family) if family else None
+        if specs is None:
+            if family == "EEVEE":
+                raise RuntimeError(f"EEVEE does not support {name} passes; use Cycles.")
+            self.log.warning(f"{name.capitalize()} passes are not supported for engine {self.scene.render.engine}")
+            return
+
+        for socket, subpath, flag, noisy in specs:
+            setattr(self.view_layer, flag, True)
+            self._include_output(
+                subpath,
+                self.render_layers.outputs[pass_socket(socket)],
+                label=f"{socket} Output",
+                file_format=file_format,
+                color_mode=color_mode,
+                exr_codec=exr_codec,
+                bit_depth=bit_depth,
+                denoise=denoise and noisy,
+            )
 
     def _save_metadata(
         self,
@@ -1092,38 +1163,7 @@ class BlenderService(rpyc.Service):
                 Has no effect when not using Cycles. Defaults to True.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family == "CYCLES":
-            # (pass_name, subpath, apply_denoise)
-            passes = [
-                (pass_socket("Diffuse Direct"), "diffuse/direct", denoise),
-                (pass_socket("Diffuse Indirect"), "diffuse/indirect", denoise),
-                (pass_socket("Diffuse Color"), "diffuse/color", False),
-            ]
-            self.view_layer.use_pass_diffuse_direct = True
-            self.view_layer.use_pass_diffuse_indirect = True
-            self.view_layer.use_pass_diffuse_color = True
-        elif family == "EEVEE":
-            passes = [
-                (pass_socket("Diffuse Direct"), "diffuse/light", False),
-                (pass_socket("Diffuse Color"), "diffuse/color", False),
-            ]
-            self.view_layer.use_pass_diffuse_direct = True
-            self.view_layer.use_pass_diffuse_color = True
-        else:
-            self.log.warning(f"Diffuse passes are not supported for engine {self.scene.render.engine}")
-            return
-
-        for pass_name, subpath, apply_denoise in passes:
-            self._include_output(
-                subpath,
-                self.render_layers.outputs[pass_name],
-                label=f"{pass_name} Output",
-                file_format=file_format,
-                color_mode=color_mode,
-                exr_codec=exr_codec,
-                bit_depth=bit_depth,
-                denoise=apply_denoise,
-            )
+        self._include_light_passes(family, "diffuse", file_format, color_mode, exr_codec, bit_depth, denoise)
 
     @require_initialized_service
     def exposed_include_specular_pass(
@@ -1153,38 +1193,84 @@ class BlenderService(rpyc.Service):
                 Has no effect when not using Cycles. Defaults to True.
         """
         family, _ = resolve_engine(None, self.scene.render.engine)
-        if family == "CYCLES":
-            # (pass_name, subpath, apply_denoise)
-            passes = [
-                (pass_socket("Glossy Direct"), "specular/direct", denoise),
-                (pass_socket("Glossy Indirect"), "specular/indirect", denoise),
-                (pass_socket("Glossy Color"), "specular/color", False),
-            ]
-            self.view_layer.use_pass_glossy_direct = True
-            self.view_layer.use_pass_glossy_indirect = True
-            self.view_layer.use_pass_glossy_color = True
-        elif family == "EEVEE":
-            passes = [
-                (pass_socket("Glossy Direct"), "specular/light", False),
-                (pass_socket("Glossy Color"), "specular/color", False),
-            ]
-            self.view_layer.use_pass_glossy_direct = True
-            self.view_layer.use_pass_glossy_color = True
-        else:
-            self.log.warning(f"Specular passes are not supported for engine {self.scene.render.engine}")
-            return
+        self._include_light_passes(family, "specular", file_format, color_mode, exr_codec, bit_depth, denoise)
 
-        for pass_name, subpath, apply_denoise in passes:
-            self._include_output(
-                subpath,
-                self.render_layers.outputs[pass_name],
-                label=f"{pass_name} Output",
-                file_format=file_format,
-                color_mode=color_mode,
-                exr_codec=exr_codec,
-                bit_depth=bit_depth,
-                denoise=apply_denoise,
-            )
+    @require_initialized_service
+    def exposed_include_transmission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+        denoise: bool = True,
+    ) -> None:
+        """Sets up Blender compositor to include transmission light passes for rendered images.
+
+        For CYCLES, this includes: Transmission Direct, Transmission Indirect and Transmission Color.
+        EEVEE has no transmission passes; requesting them raises an error.
+
+        Note:
+            When using CYCLES, these extra light passes might be very noisy, especially the indirect ones,
+            as they rely on raytracing. To mitigate this, you can either increase the number of samples, or the threshold in the :meth:`cycles_settings <exposed_cycles_settings>`, or/and use the denoise option.
+
+        Args:
+            file_format (str, optional): Format to save transmission passes as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+            denoise (bool, optional): If true, apply Cycles denoising to the direct and indirect passes
+                before saving. The colour pass is left undenoised as it is noise-free by nature.
+                Has no effect when not using Cycles. Defaults to True.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        self._include_light_passes(family, "transmission", file_format, color_mode, exr_codec, bit_depth, denoise)
+
+    @require_initialized_service
+    def exposed_include_emission_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an emission light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Emission.
+
+        Args:
+            file_format (str, optional): Format to save the emission pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        self._include_light_passes(family, "emission", file_format, color_mode, exr_codec, bit_depth)
+
+    @require_initialized_service
+    def exposed_include_environment_pass(
+        self,
+        file_format: FILE_FORMATS = "OPEN_EXR",
+        color_mode: COLOR_MODES = "RGB",
+        exr_codec: EXR_CODECS = "DWAA",
+        bit_depth: Literal[8, 16, 32] = 32,
+    ) -> None:
+        """Sets up Blender compositor to include an environment light pass for rendered images.
+
+        For CYCLES and EEVEE, this includes: Environment.
+
+        Note:
+            The environment pass is the directly visible world background. It is saved raw.
+            When film is transparent, it can be composited back; otherwise it is already
+            part of the combined frame.
+
+        Args:
+            file_format (str, optional): Format to save the environment pass as. Defaults to "OPEN_EXR".
+            color_mode (str, optional): Typically one of ('BW', 'RGB', 'RGBA'). Defaults to "RGB".
+            exr_codec (str, optional): Codec used to compress exr file. Only used when ``file_format="OPEN_EXR"``. Defaults to "DWAA".
+            bit_depth (int, optional): Bit depth per channel. Defaults to 32 bits.
+        """
+        family, _ = resolve_engine(None, self.scene.render.engine)
+        self._include_light_passes(family, "environment", file_format, color_mode, exr_codec, bit_depth)
 
     @require_initialized_service
     def exposed_include_points(
@@ -1649,35 +1735,10 @@ class BlenderService(rpyc.Service):
         self,
         radiance: bool = True,
         preview: bool = True,
-        initial_temperature_K: float = ThermalConfig.initial_temperature_K,
-        thermal_diffusivity_mm2_s: float = ThermalConfig.thermal_diffusivity_mm2_s,
-        density_kg_m3: float = ThermalConfig.density_kg_m3,
-        specific_heat_J_kgK: float = ThermalConfig.specific_heat_J_kgK,
-        emissivity: float = ThermalConfig.emissivity,
-        irradiance_scale: float = 1.0,
-        sim_time_s: float = 1.0,
-        timestep_s: float = 0.05,
-        bake_samples: int = 1024,
-        irradiance_texture_size: int = 512,
-        device: Literal["cuda", "cpu"] = "cuda",
-        render_domain: Literal["AUTO", "VERTEX", "TEXEL"] = "AUTO",
-        atlas_texel_density: float = 1500.0,
-        atlas_tile_min: int = 16,
-        atlas_tile_max: int = 512,
-        atlas_texel_soft_max: int = 500_000,
-        recompute: bool = False,
-        radiance_scale: float = 1.0,
         exr_codec: EXR_CODECS = "ZIP",
         bit_depth: Literal[16, 32] = 32,
         assignments: str | None = None,
-        mode: Literal["STATIC", "TRANSIENT"] = "STATIC",
-        substeps_per_frame: int = 1,
-        laplacian_update_every_steps: int = 1,
-        irradiance_bake_mode: Literal["ONCE", "EVERY_N_FRAMES", "EVERY_STEP"] = "EVERY_N_FRAMES",
-        irradiance_bake_every_n_frames: int = 1,
-        simulation_start_frame: int | None = None,
-        simulation_end_frame: int | None = None,
-        cache_root: str | None = None,
+        radiance_scale: float = 1.0,
     ) -> None:
         """Add the temperature AOV and optional preview and radiance outputs."""
         # Temperature ground-truth output (Kelvin), driven by the "temperature" AOV
@@ -1758,15 +1819,17 @@ class BlenderService(rpyc.Service):
             }
 
     @staticmethod
-    def _thermal_values(config: dict[str, Any]) -> dict[str, Any]:
-        # asdict deepcopies, which tries to pickle a Path that arrived as an rpyc netref
-        # (pickling is disabled); the exposed_* methods consume it via ``Path(str(...))``.
-        return vars(ThermalConfig(**dict(config)))
+    def _parse_thermal_config(config: dict[str, Any]) -> ThermalConfig:
+        # Constructing from a dict avoids asdict, which deepcopies and tries to pickle a
+        # Path that arrived as an rpyc netref (pickling is disabled); callers consume it
+        # via ``Path(str(...))``.
+        return ThermalConfig(**dict(config))
 
     @require_initialized_service
     def exposed_configure_thermal(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and prepare both thermal outputs."""
-        values = self._thermal_values(config)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
 
         if values["mode"] == "TRANSIENT":
@@ -1775,14 +1838,15 @@ class BlenderService(rpyc.Service):
         self._thermal_cache_root = Path(str(values["cache_root"])) if values["cache_root"] is not None else None
         values = {k: v for k, v in values.items() if k not in TRANSIENT_FIELDS}
         self.exposed_prepare_thermal(**values)
-        self.exposed_include_thermal(**values)
+        self.exposed_include_thermal(**cfg.output_kwargs())
 
     @require_initialized_service
     def exposed_heatsim_solve_config(self, config: dict[str, Any]) -> None:
         """Validate one serialized ThermalConfig and solve without render outputs."""
         from visionsim.simulate.heatsim.transient import TRANSIENT_FIELDS
 
-        values = self._thermal_values(config)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         if values["mode"] == "TRANSIENT":
             self.exposed_prepare_transient(values, render_outputs=False)
             return
@@ -1797,8 +1861,8 @@ class BlenderService(rpyc.Service):
         from visionsim.simulate.heatsim import adapter, cache, thermal_shader, transient
         from visionsim.simulate.heatsim.geometry import release_meshes
 
-        values = self._thermal_values(config)
-        cfg = ThermalConfig(**values)
+        cfg = self._parse_thermal_config(config)
+        values = vars(cfg)
         if cfg.mode != "TRANSIENT":
             raise ValueError("prepare_transient requires thermal.mode=TRANSIENT")
         if self._thermal_atlas_plan is not None:
@@ -1848,7 +1912,7 @@ class BlenderService(rpyc.Service):
                 self._apply_transient_frame()
                 with adapter.use_atlas_geometry(self.scene, plan):
                     thermal_shader.setup_temperature_aov(self.scene, self.view_layer)
-                self.exposed_include_thermal(**{k: v for k, v in values.items() if k not in transient.TRANSIENT_FIELDS})
+                self.exposed_include_thermal(**cfg.output_kwargs())
             finally:
                 self.scene.frame_set(original_frame, subframe=original_subframe)
         return str(session["root"])

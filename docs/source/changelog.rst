@@ -14,13 +14,20 @@ Added
 - ``--config.load`` and ``--config.dump`` options for render commands, so a ``RenderConfig``
   can be read from a YAML or JSON file and the effective configuration written back.
 - EEVEE Next support via ``--config.engine EEVEE``, including frames, depth, normal, flow,
-  point maps, diffuse/specular light passes, and thermal rendering after the Cycles bake.
-  Segmentation and material maps remain Cycles-only.
+  point maps, diffuse/specular/emission light passes, and thermal rendering after the Cycles
+  bake. Segmentation and material maps remain Cycles-only, as do transmission light passes.
 - Warnings when EEVEE falls back to a software renderer or Cycles falls back to CPU.
 - ``eevee.use_taa`` makes EEVEE temporal reprojection opt-in. It stays off by
   default so frame order and job partitioning do not change output.
 - An EEVEE tutorial covering engine selection, scene preparation, light probes, raytracing,
   and why EEVEE output differs from Cycles.
+- Cycles transmission light passes via ``--config.include-transmission-pass``, written to
+  ``transmission/direct``, ``transmission/indirect`` and ``transmission/color``. EEVEE has
+  no transmission passes; explicit requests fail and ``include_all`` skips them.
+- Emission light pass via ``--config.include-emission-pass``, written to ``emission`` for
+  both Cycles and EEVEE.
+- Environment light pass via ``--config.include-environment-pass``, written to
+  ``environment`` for both Cycles and EEVEE as a raw RGB EXR without denoising.
 - Fisheye panorama rendering with ``FISHEYE_LENS_POLYNOMIAL`` and conversion of
   ``FISHEYE_EQUIDISTANT``/``FISHEYE_EQUISOLID`` to OpenCV fisheye intrinsics.
 - Camera metadata now stores Blender camera settings and fit provenance, including
